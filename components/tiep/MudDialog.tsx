@@ -13,6 +13,7 @@ import {
   mudRef,
   ownPlanned,
   skuFind,
+  lineKey,
   type AllocRow,
   type CalcInvoice,
   type Claim,
@@ -188,6 +189,38 @@ export default function MudDialog({ subject: s, onClose }: { subject: MudSubject
       setKept(false);
     } catch (e) {
       flash("Could not re-propose: " + (e instanceof Error ? e.message : String(e)), true);
+    }
+    setBusy(false);
+  }
+
+  /**
+   * TIEP item used on this invoice for the lines now claimed as `from`: recalculates whole fish and the claims.
+   * Kept on the invoice only (tiep_invoice_ext.tov); the item mapping in Settings is not changed. Choosing a
+   * line's mapped item again removes its override.
+   */
+  async function setTiep(from: string, to: string) {
+    if (!company || !s.invoice || from === to) return;
+    const t: Record<string, string> = { ...(s.invoice.ext?.tov ?? {}) };
+    const affected = s.calc.lines.filter((l) => l.status === "OK" && l.tiep === from);
+    for (const l of affected) {
+      const k = lineKey(l.code, l.desc);
+      if (l.tiepMapped === to) delete t[k];
+      else t[k] = to;
+    }
+    setBusy(true);
+    try {
+      await saveInvoiceExt(supabase, company.id, user.id, s.invoice.inv.id, { tov: Object.keys(t).length ? t : null });
+      if (s.mud?.prop_alloc) await updateMud(supabase, user.id, s.mud.id, { prop_alloc: null });
+      flash(`${s.label}: ${from} is claimed as ${to} on this invoice only; the item mapping is unchanged. Recalculated.`);
+      onClose();
+      await reload();
+    } catch (e) {
+      flash(
+        "Could not change the TIEP item: " +
+          (e instanceof Error ? e.message : String(e)) +
+          (/tov/i.test(String(e)) ? ". Run supabase/migrations/0029_tiep_invoice_tiep_override.sql in the Supabase SQL Editor." : ""),
+        true,
+      );
     }
     setBusy(false);
   }
@@ -437,11 +470,44 @@ export default function MudDialog({ subject: s, onClose }: { subject: MudSubject
             {M.rows1.map((r) => {
               const ln = s.calc.lines.find((l) => l.status === "OK" && l.tiep === r.desc);
               const ed = canEdit && !locked && s.kind === "invoice";
+              const changed = s.calc.lines.filter((l) => l.status === "OK" && l.tiep === r.desc && l.tov);
               return (
-                <tr key={r.desc} className={ln?.yov ? "bg-warn-soft" : undefined}>
+                <tr key={r.desc} className={ln?.yov || changed.length ? "bg-warn-soft" : undefined}>
                   <td>
-                    {r.desc}
+                    {ed && s.calc.std ? (
+                      <select
+                        className="control max-w-[260px]"
+                        value={r.desc}
+                        disabled={busy}
+                        aria-label={`TIEP item for ${r.desc} on this invoice`}
+                        title="TIEP item for these lines on this invoice only. The item mapping in Settings is not changed."
+                        onChange={(e) => void setTiep(r.desc, e.target.value)}
+                      >
+                        {s.calc.std.yields.map((y) => (
+                          <option key={y.product} value={y.product}>
+                            {y.product} ({fx(y.yield * 100, 0)}%)
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      r.desc
+                    )}
                     {unconfirmed.has(r.desc) && <span className="chip chip-bad ml-1">Not confirmed</span>}
+                    {changed.length > 0 && (
+                      <div className="text-[11px] text-muted">
+                        changed on this invoice · mapped as {[...new Set(changed.map((l) => l.tiepMapped))].join(", ")}
+                        {ed && (
+                          <button
+                            type="button"
+                            className="underline ml-1"
+                            disabled={busy}
+                            onClick={() => void setTiep(r.desc, changed[0].tiepMapped)}
+                          >
+                            reset
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </td>
                   <td className="num">{fx(r.qty, 2)}</td>
                   <td className="num">
