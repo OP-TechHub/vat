@@ -920,12 +920,15 @@ export function stdMud(st: Standard | null): StdMud[] {
     const m = ms.find((x) => re.test(x.mat));
     return m ? num(m.perKg) * 1000 : 0;
   };
+  /** Per 1,000 kg fish of the materials of a register group (by group, so "Artemia" is not "Artemia Enrichment"). */
+  const pg = (grp: string) => ms.filter((x) => x.grp === grp).reduce((a, m) => a + num(m.perKg), 0) * 1000;
   const hat = ms.filter((m) => m.sub === "hatchery").reduce((a, m) => a + num(m.perKg), 0);
   return [
     { label: "Marine Fish Feeds", hs: "2309 9010", uom: "kg", basis: "fish", per1000: (num(st?.fcr) || 2) * 1000, grp: "Fish Feed", kind: "Marine Fish Feed", kw: "" },
     { label: "Hatchery Feed", hs: "2309 9010", uom: "kg", basis: "fish", per1000: Math.round(hat * 1000), grp: "Fish Feed", kind: "Hatchery Feed", kw: "" },
     { label: "Rotigrow", hs: "13021990", uom: "Ltr", basis: "fish", per1000: pk(/rotigrow/i), grp: "Microalgae", kind: "", kw: "" },
     { label: "Chloramx", hs: "29055900", uom: "kg", basis: "fish", per1000: pk(/chlor/i), grp: "Chemicals", kind: "", kw: "" },
+    { label: "Artemia", hs: "23099020", uom: "kg", basis: "fish", per1000: pg("Artemia"), grp: "Artemia", kind: "", kw: "" },
     { label: "Artemia Enrichment", hs: "29379000", uom: "kg", basis: "fish", per1000: pk(/enrichment/i), grp: "Enrichment", kind: "", kw: "" },
     { label: "Cartons", hs: "48191000", uom: "Nos", basis: "boxes", per1000: 0, grp: "Packaging", kind: "", kw: "carton" },
   ];

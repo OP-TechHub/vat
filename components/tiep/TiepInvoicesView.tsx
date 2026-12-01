@@ -139,16 +139,19 @@ export default function TiepInvoicesView({ type }: { type: "Export" | "Local" })
   // ---- Groups
   const groupable = (v: TiepInvoice) => v.status === "calculated" && !v.group && !v.calc.bad && v.calc.lines.length > 0 && !(v.mud && v.mud.status !== "draft");
   /**
-   * Conversion standard for one invoice (null = by its date). Recalculates it; a kept FIFO allocation is dropped
-   * because the claims change. Not offered once a MUD is saved.
+   * Conversion standard for one invoice (null = by its date). Recalculates it. A kept allocation stays: it is
+   * matched to the claims by item, so items the new standard also has keep their import lines, items it does not
+   * have are ignored, and new items are proposed FIFO. Not offered once a MUD is saved.
    */
   async function setStd(v: TiepInvoice, stdId: string | null) {
     if (!company) return;
     try {
       await saveInvoiceExt(supabase, company.id, user.id, v.inv.id, { std_id: stdId });
-      if (v.mud?.prop_alloc) await updateMud(supabase, user.id, v.mud.id, { prop_alloc: null });
       const name = stdId ? stdShort(standards.find((x) => x.id === stdId)!) : "the standard for its date";
-      flash(`${v.inv.invoice_no} is now calculated with ${name}.`);
+      flash(
+        `${v.inv.invoice_no} is now calculated with ${name}.` +
+          (v.mud?.prop_alloc ? " Your import-line choices are kept for the items in this standard: check the quantities, or use Reset to FIFO in the MUD." : ""),
+      );
       await reload();
     } catch (e) {
       flash(
@@ -242,6 +245,11 @@ export default function TiepInvoicesView({ type }: { type: "Export" | "Local" })
     return (
       <>
         {btn("Prepare MUD", true, () => setMud(subjectOfInvoice(v)))}
+        {proposals.prioRank.has(v.inv.id) && (
+          <span className="chip chip-open ml-1" title="Allocated FIFO before the other MUDs pending confirmation">
+            ⚑ Priority {proposals.prioRank.get(v.inv.id)}
+          </span>
+        )}
         <div className="text-[11px] text-muted">{v.exportE ? "Next: review FIFO and Save MUD" : "E no. needed before saving"}</div>
         {proposals.short.has(v.inv.id) && (
           <div className="text-[11px] text-bad">⚠ Imports do not cover {proposals.short.get(v.inv.id)!.map((x) => x.label).join(", ")}</div>

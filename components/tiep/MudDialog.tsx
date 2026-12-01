@@ -75,6 +75,11 @@ export function subjectOfGroup(g: TiepGroup): MudSubject {
 
 type EditClaim = Claim & { alloc: AllocRow[] };
 
+const KEPT_NOTE = " Your import-line choices are kept: check the quantities against the new requirement, or use Reset to FIFO.";
+const ordinal = (n: number) => n + (n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] ?? "th");
+const stamp = (iso: string) =>
+  new Date(iso).toLocaleString("en-GB", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+
 export default function MudDialog({ subject: s, onClose }: { subject: MudSubject; onClose: () => void }) {
   const { supabase, company, user, flash } = useApp();
   const { lines, lineOf, cancels, standards, skus, proposals, mudConfig, perm, reload } = useTiep();
@@ -103,19 +108,51 @@ export default function MudDialog({ subject: s, onClose }: { subject: MudSubject
     });
   };
   const [claims, setClaims] = useState<EditClaim[]>(initial);
+  /** The allocation as last saved (or proposed), for Discard changes. */
+  const [savedClaims, setSavedClaims] = useState<EditClaim[]>(() => claims);
   const [kept, setKept] = useState<boolean>(!!s.mud?.prop_alloc && !locked);
+  /** Prioritised: FIFO allocates this MUD before the other MUDs pending confirmation. */
+  const [prioAt, setPrioAt] = useState<string | null>(locked ? null : (s.mud?.prio_at ?? null));
+  const prioRank = proposals.prioRank.get(s.id);
+  const prioCount = proposals.prioRank.size;
+  /** Set when the queue order changed: once the proposals are recalculated, the FIFO proposal shown is refreshed. */
+  const refifo = useRef(false);
+  const [keptAt, setKeptAt] = useState<string | null>(s.mud?.prop_alloc ? (s.mud.prop_at ?? null) : null);
+  /** Manual changes to the allocation not saved yet. */
+  const [dirty, setDirty] = useState(false);
   const [exportE, setExportE] = useState(s.exportE);
   const [busy, setBusy] = useState(false);
   const [confirmLate, setConfirmLate] = useState(false);
   const [confirmShort, setConfirmShort] = useState(false);
   const [view, setView] = useState<"edit" | "form" | "writeoff">("edit");
   const [msg, setMsg] = useState<string | null>(null);
-  const draftTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mudIdRef = useRef<string | null>(s.mud?.id ?? null);
+  const editable = canEdit && !locked;
 
-  useEffect(() => () => {
-    if (draftTimer.current) clearTimeout(draftTimer.current);
-  }, []);
+  // Warn before leaving the page with unsaved changes.
+  useEffect(() => {
+    if (!dirty) return;
+    const h = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", h);
+    return () => window.removeEventListener("beforeunload", h);
+  }, [dirty]);
+
+  /** FIFO proposal for this subject, after the subjects allocated before it in the queue. */
+  const freshFifo = (): EditClaim[] => {
+    const used = new Map(proposals.usedBefore.get(s.id) ?? []);
+    return M.claims.map((c) => ({ ...c, alloc: fifoAlloc(c, lines, own, s.date, used) }));
+  };
+
+  // After a priority change and reload, show the FIFO proposal from its new place in the queue.
+  useEffect(() => {
+    if (!refifo.current) return;
+    refifo.current = false;
+    if (kept || dirty || locked) return;
+    const fresh = freshFifo();
+    setClaims(fresh);
+    setSavedClaims(fresh);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [proposals]);
 
   const ref = mudRef(mudConfig, s.label, s.mud);
   const cands = (c: Claim) => mudCands(c, lines, own, s.date);
@@ -133,24 +170,62 @@ export default function MudDialog({ subject: s, onClose }: { subject: MudSubject
     return mudIdRef.current;
   }
 
-  /** Keep the edited allocation as this invoice's pending allocation; later invoices re-allocate around it. */
-  function keepDraft(next: EditClaim[]) {
-    if (!canEdit || locked || !company) return;
-    if (draftTimer.current) clearTimeout(draftTimer.current);
-    draftTimer.current = setTimeout(async () => {
-      try {
-        const id = await mudId();
-        const pa = next.map((c) => ({
-          label: c.label,
-          alloc: c.alloc.filter((a) => a.key && a.qty > 0).map((a) => ({ key: a.key, qty: a.qty, liab: +liabOf(a, lineOf).toFixed(2), liabSet: !!a.liabSet })),
-        }));
-        await updateMud(supabase, user.id, id, { prop_alloc: pa, prop_at: new Date().toISOString() });
-        setKept(true);
-        await reload();
-      } catch (e) {
-        flash("Could not keep the allocation: " + (e instanceof Error ? e.message : String(e)), true);
-      }
-    }, 900);
+  const propAlloc = (cs: EditClaim[]) =>
+    cs.map((c) => ({
+      label: c.label,
+      alloc: c.alloc.filter((a) => a.key && a.qty > 0).map((a) => ({ key: a.key, qty: a.qty, liab: +liabOf(a, lineOf).toFixed(2), liabSet: !!a.liabSet })),
+    }));
+
+  /**
+   * Save the edited allocation as this invoice's allocation pending confirmation (not reserved): it is shown again next time
+   * and later invoices re-allocate FIFO around it, until it is reset to FIFO or saved as the MUD.
+   */
+  async function saveDraft(): Promise<boolean> {
+    if (!editable || !company) return false;
+    setBusy(true);
+    try {
+      if (!(await saveExportE())) return false;
+      const id = await mudId();
+      const at = new Date().toISOString();
+      await updateMud(supabase, user.id, id, { prop_alloc: propAlloc(claims), prop_at: at });
+      setSavedClaims(claims);
+      setKept(true);
+      setKeptAt(at);
+      setDirty(false);
+      flash(`${s.label}: changes saved (not reserved). Use Reset to FIFO to go back to the automatic allocation.`);
+      await reload();
+      return true;
+    } catch (e) {
+      flash("Could not save the changes: " + (e instanceof Error ? e.message : String(e)), true);
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function discard() {
+    setClaims(savedClaims.map((c) => ({ ...c, alloc: c.alloc.map((a) => ({ ...a })) })));
+    setDirty(false);
+    setMsg(null);
+  }
+
+  /** Close, offering to save unsaved changes first. */
+  async function requestClose() {
+    if (dirty && editable) {
+      const yes = window.confirm(
+        `You have unsaved changes to the MUD for ${s.label}.\n\nOK: save them for later (not reserved)\nCancel: close without saving`,
+      );
+      if (yes && !(await saveDraft())) return;
+    }
+    onClose();
+  }
+
+  /** Before recalculating (yield / TIEP item): keep the manual import-line choices instead of dropping them. */
+  async function keepForRecalc() {
+    if (!(kept || dirty)) return false;
+    const id = await mudId();
+    await updateMud(supabase, user.id, id, { prop_alloc: propAlloc(claims), prop_at: new Date().toISOString() });
+    return true;
   }
 
   const edit = (ci: number, ai: number, patch: Partial<AllocRow>) => {
@@ -168,29 +243,72 @@ export default function MudDialog({ subject: s, onClose }: { subject: MudSubject
     setClaims(next);
     setConfirmLate(false);
     setConfirmShort(false);
-    keepDraft(next);
+    setDirty(true);
   };
   const addRow = (ci: number) => setClaims((cs) => cs.map((c, i) => (i === ci ? { ...c, alloc: [...c.alloc.filter((a) => a.key || a.qty), { key: "", qty: 0 }] } : c)));
   const delRow = (ci: number, ai: number) => {
-    const next = claims.map((c, i) => (i === ci ? { ...c, alloc: c.alloc.filter((_, j) => j !== ai) } : c));
-    setClaims(next);
-    keepDraft(next);
+    setClaims(claims.map((c, i) => (i === ci ? { ...c, alloc: c.alloc.filter((_, j) => j !== ai) } : c)));
+    setDirty(true);
   };
 
+  /** Reset to FIFO: drop the saved / unsaved manual allocation and propose FIFO again. */
   async function repropose() {
+    if ((kept || dirty) && !window.confirm(`Reset the allocation of ${s.label} to the automatic FIFO proposal? Your manual changes to the import lines are cleared.`)) return;
     setBusy(true);
     try {
-      if (s.mud?.prop_alloc) {
-        await updateMud(supabase, user.id, s.mud.id, { prop_alloc: null, prop_at: new Date().toISOString() });
+      const mid = mudIdRef.current ?? s.mud?.id;
+      if (kept && mid) {
+        await updateMud(supabase, user.id, mid, { prop_alloc: null, prop_at: new Date().toISOString() });
         await reload();
       }
-      const used = new Map(proposals.usedBefore.get(s.id) ?? []);
-      setClaims(M.claims.map((c) => ({ ...c, alloc: fifoAlloc(c, lines, own, s.date, used) })));
+      const fresh = freshFifo();
+      setClaims(fresh);
+      setSavedClaims(fresh);
       setKept(false);
+      setKeptAt(null);
+      setDirty(false);
+      setMsg(null);
     } catch (e) {
       flash("Could not re-propose: " + (e instanceof Error ? e.message : String(e)), true);
     }
     setBusy(false);
+  }
+
+  /**
+   * Prioritise this MUD (or stop): FIFO then gives it the oldest free import lines before the other MUDs pending
+   * confirmation, and their proposals are recalculated around it. Several prioritised MUDs go in the order they
+   * were prioritised. Not a reservation: Save MUD still reserves the quantities.
+   */
+  async function togglePriority() {
+    if (!editable) return;
+    const on = !prioAt;
+    if (dirty) {
+      if (!window.confirm(`Save your unsaved changes to ${s.label} first (not reserved), then ${on ? "prioritise" : "stop prioritising"} this MUD?`)) return;
+      if (!(await saveDraft())) return;
+    }
+    setBusy(true);
+    try {
+      const id = await mudId();
+      const at = on ? new Date().toISOString() : null;
+      await updateMud(supabase, user.id, id, { prio_at: at });
+      setPrioAt(at);
+      refifo.current = true;
+      await reload();
+      flash(
+        on
+          ? `${s.label} is prioritised: FIFO allocates it before the other MUDs pending confirmation, and theirs are recalculated.`
+          : `${s.label} is back in the FIFO queue by invoice date.`,
+      );
+    } catch (e) {
+      flash(
+        "Could not change the priority: " +
+          (e instanceof Error ? e.message : String(e)) +
+          (/prio_at/i.test(String(e)) ? ". Run supabase/migrations/0030_tiep_mud_priority.sql in the Supabase SQL Editor." : ""),
+        true,
+      );
+    } finally {
+      setBusy(false);
+    }
   }
 
   /**
@@ -210,8 +328,8 @@ export default function MudDialog({ subject: s, onClose }: { subject: MudSubject
     setBusy(true);
     try {
       await saveInvoiceExt(supabase, company.id, user.id, s.invoice.inv.id, { tov: Object.keys(t).length ? t : null });
-      if (s.mud?.prop_alloc) await updateMud(supabase, user.id, s.mud.id, { prop_alloc: null });
-      flash(`${s.label}: ${from} is claimed as ${to} on this invoice only; the item mapping is unchanged. Recalculated.`);
+      const keptAlloc = await keepForRecalc();
+      flash(`${s.label}: ${from} is claimed as ${to} on this invoice only; the item mapping is unchanged. Recalculated.${keptAlloc ? KEPT_NOTE : ""}`);
       onClose();
       await reload();
     } catch (e) {
@@ -236,8 +354,8 @@ export default function MudDialog({ subject: s, onClose }: { subject: MudSubject
     setBusy(true);
     try {
       await saveInvoiceExt(supabase, company.id, user.id, s.invoice.inv.id, { yov: Object.keys(y).length ? y : null });
-      if (s.mud?.prop_alloc) await updateMud(supabase, user.id, s.mud.id, { prop_alloc: null });
-      flash(val == null ? `Yield for ${prod} reset to the standard.` : `Yield for ${prod} set to ${val} on ${s.label}: recalculated.`);
+      const keptAlloc = await keepForRecalc();
+      flash((val == null ? `Yield for ${prod} reset to the standard.` : `Yield for ${prod} set to ${val} on ${s.label}: recalculated.`) + (keptAlloc ? KEPT_NOTE : ""));
       onClose();
       await reload();
     } catch (e) {
@@ -397,7 +515,7 @@ export default function MudDialog({ subject: s, onClose }: { subject: MudSubject
   return (
     <Modal
       title={`MUD · ${s.label} · ${ref}`}
-      onClose={onClose}
+      onClose={() => void requestClose()}
       wide
       footer={
         <>
@@ -416,15 +534,30 @@ export default function MudDialog({ subject: s, onClose }: { subject: MudSubject
           )}
           {canEdit && !locked && (
             <>
-              <button className="btn" type="button" disabled={busy} onClick={() => void repropose()}>
-                Re-propose FIFO
+              <button
+                className="btn"
+                type="button"
+                disabled={busy || !(kept || dirty)}
+                title="Clear the manual changes and go back to the automatic FIFO allocation"
+                onClick={() => void repropose()}
+              >
+                Reset to FIFO
+              </button>
+              <button
+                className="btn"
+                type="button"
+                disabled={busy || !dirty}
+                title="Keep these changes for later without reserving the import quantities"
+                onClick={() => void saveDraft()}
+              >
+                Save changes
               </button>
               <button className="btn btn-primary" type="button" disabled={busy} onClick={() => void save()}>
                 {busy ? "Saving…" : "Save MUD and reserve quantities"}
               </button>
             </>
           )}
-          <button className="btn" type="button" onClick={onClose}>
+          <button className="btn" type="button" onClick={() => void requestClose()}>
             Close
           </button>
         </>
@@ -439,6 +572,20 @@ export default function MudDialog({ subject: s, onClose }: { subject: MudSubject
           Date {fdate(s.date) || "—"} · standard {st ? st.short || st.name : <span className="text-bad">none for this date</span>} · FCR {M.fcr}
           {s.kind === "group" && ` · ${s.group?.members.length ?? 0} invoices`}
         </div>
+        {!locked && (
+          <label
+            className={"flex items-center gap-1.5 pb-1.5 text-xs " + (prioAt ? "font-semibold text-warn" : "text-muted")}
+            title="Allocate this MUD first: FIFO gives it the oldest free import lines before the other MUDs pending confirmation, and recalculates theirs"
+          >
+            <input type="checkbox" checked={!!prioAt} disabled={!editable || busy} onChange={() => void togglePriority()} />
+            ⚑ Prioritise this MUD
+            {prioAt && prioRank != null && (
+              <span className="font-normal text-muted">
+                · allocated {prioCount > 1 ? `${ordinal(prioRank)} of ${prioCount} prioritised` : "first"}, before the other MUDs pending confirmation
+              </span>
+            )}
+          </label>
+        )}
       </div>
       {status === "saved" && (
         <div className="msg">
@@ -447,10 +594,19 @@ export default function MudDialog({ subject: s, onClose }: { subject: MudSubject
         </div>
       )}
       {status === "cancelled" && <div className="msg">🔒 Cancelled with customs: this MUD is final.</div>}
-      {kept && !locked && (
+      {dirty && editable && (
+        <div className="msg msg-err">
+          ✎ <b>Unsaved changes.</b> Use <b>Save changes</b> to keep them for later (not reserved), or{" "}
+          <button type="button" className="underline" disabled={busy} onClick={discard}>
+            discard them
+          </button>
+          .
+        </div>
+      )}
+      {kept && !dirty && !locked && (
         <div className="msg">
-          ✎ <b>Your allocation is kept as this invoice’s pending allocation</b> (not reserved yet). Later invoices are re-allocated FIFO around it. Use{" "}
-          <b>Re-propose FIFO</b> to go back to the automatic allocation, or <b>Save MUD</b> to reserve it.
+          ✎ <b>Your changes are saved{keptAt ? ` (${stamp(keptAt)})` : ""}</b> as Pending confirmation, not reserved yet. The other MUDs pending
+          confirmation are allocated FIFO around it. Use <b>Reset to FIFO</b> to go back to the automatic allocation, or <b>Save MUD</b> to reserve it.
         </div>
       )}
 
