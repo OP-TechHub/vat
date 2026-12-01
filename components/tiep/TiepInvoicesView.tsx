@@ -245,6 +245,11 @@ export default function TiepInvoicesView({ type }: { type: "Export" | "Local" })
     return (
       <>
         {btn("Prepare MUD", true, () => setMud(subjectOfInvoice(v)))}
+        {proposals.prioRank.has(v.inv.id) && (
+          <span className="chip chip-open ml-1" title="Allocated FIFO before the other MUDs pending confirmation">
+            ⚑ Priority {proposals.prioRank.get(v.inv.id)}
+          </span>
+        )}
         <div className="text-[11px] text-muted">{v.exportE ? "Next: review FIFO and Save MUD" : "E no. needed before saving"}</div>
         {proposals.short.has(v.inv.id) && (
           <div className="text-[11px] text-bad">⚠ Imports do not cover {proposals.short.get(v.inv.id)!.map((x) => x.label).join(", ")}</div>

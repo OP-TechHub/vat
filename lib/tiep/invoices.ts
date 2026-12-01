@@ -100,6 +100,8 @@ export interface Mud {
   status: "draft" | "saved" | "cancelled";
   prop_alloc: { label: string; alloc: AllocRow[] }[] | null;
   prop_at: string | null;
+  /** Set when this MUD is prioritised: FIFO allocates it before the other MUDs pending confirmation. */
+  prio_at?: string | null;
   mud: MudDoc | null;
   mudx: { ref?: string; office?: string; product?: string; hs?: string } | null;
   writeoff: { date: string; total: number; lines: (AllocRow & { label: string })[]; recordedAt: string; by: string } | null;
@@ -480,6 +482,8 @@ export interface Subject {
   calc: CalcInvoice;
   plBoxes: number;
   propAlloc: { label: string; alloc: AllocRow[] }[] | null;
+  /** When the MUD was prioritised (allocated before the rest of the queue), else null. */
+  prioAt: string | null;
 }
 
 export interface Proposal {
@@ -491,12 +495,20 @@ export interface Proposal {
 }
 
 /**
- * FIFO proposals for every invoice without a saved MUD, oldest first: each takes the oldest free import lines
- * after the invoices before it; a kept allocation is used as it is. Returns the proposals, the quantity
- * proposed per import line (Pending confirmation), what each subject found used before it, and shortfalls.
+ * FIFO proposals for every invoice without a saved MUD: prioritised MUDs first (earliest prioritised first), then
+ * the rest oldest first. Each takes the oldest free import lines after the subjects before it; a kept allocation
+ * is used as it is. Returns the proposals, the quantity proposed per import line (Pending confirmation), what
+ * each subject found used before it, shortfalls, and each prioritised subject's place in the priority order.
  */
 export function computeProposals(subjects: Subject[], standards: Standard[], lines: TiepLine[]) {
-  const sorted = [...subjects].sort((a, b) => (a.date ?? "9").localeCompare(b.date ?? "9") || a.label.localeCompare(b.label));
+  const sorted = [...subjects].sort(
+    (a, b) =>
+      (a.prioAt ? 0 : 1) - (b.prioAt ? 0 : 1) ||
+      (a.prioAt && b.prioAt ? a.prioAt.localeCompare(b.prioAt) : 0) ||
+      (a.date ?? "9").localeCompare(b.date ?? "9") ||
+      a.label.localeCompare(b.label),
+  );
+  const prioRank = new Map(sorted.filter((s) => s.prioAt).map((s, i) => [s.id, i + 1]));
   const used = new Map<string, number>();
   const lineOf = new Map(lines.map((r) => [r.key, r]));
   const props: Proposal[] = [];
@@ -520,7 +532,7 @@ export function computeProposals(subjects: Subject[], standards: Standard[], lin
   }
   const xqty = new Map<string, number>();
   for (const p of props) xqty.set(p.key, (xqty.get(p.key) ?? 0) + p.qty);
-  return { props, xqty, usedBefore, short };
+  return { props, xqty, usedBefore, short, prioRank };
 }
 
 /** Ref no. of a MUD: the printed override, else the saved one, else the prefix plus the invoice number. */
@@ -603,11 +615,12 @@ export function queueSubjects(invoices: TiepInvoice[], groups: TiepGroup[]): Sub
       calc: v.calc,
       plBoxes: Number(v.ext?.pl?.totBoxes ?? 0),
       propAlloc: v.mud?.prop_alloc ?? null,
+      prioAt: v.mud?.prio_at ?? null,
     });
   }
   for (const g of groups) {
     if (g.status !== "calculated") continue;
-    out.push({ id: g.mud.id, mudId: g.mud.id, label: g.mud.group_name ?? "", date: g.date, calc: g.calc, plBoxes: 0, propAlloc: g.mud.prop_alloc });
+    out.push({ id: g.mud.id, mudId: g.mud.id, label: g.mud.group_name ?? "", date: g.date, calc: g.calc, plBoxes: 0, propAlloc: g.mud.prop_alloc, prioAt: g.mud.prio_at ?? null });
   }
   return out;
 }
