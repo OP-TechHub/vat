@@ -8,7 +8,7 @@ import MudDialog, { subjectOfGroup, subjectOfInvoice, type MudSubject } from "./
 import PackingListUpload from "./PackingListUpload";
 import { Modal, Tiles, count, mil } from "./ui";
 import { allocLiab, downloadCsv, fdate, normP, stdShort, toCsv } from "@/lib/tiep/model";
-import { MUD_DEFAULTS, type DocRef, type InvStatus, type MudConfig, type TiepGroup, type TiepInvoice } from "@/lib/tiep/invoices";
+import { MUD_DEFAULTS, stdOf, type DocRef, type InvStatus, type MudConfig, type TiepGroup, type TiepInvoice } from "@/lib/tiep/invoices";
 import { openTiepDoc, saveInvoiceExt, updateMud, uploadTiepDoc } from "@/lib/tiep/actions";
 
 const fx = (v: number, d: number) => (v ? v.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d }) : "–");
@@ -138,6 +138,28 @@ export default function TiepInvoicesView({ type }: { type: "Export" | "Local" })
 
   // ---- Groups
   const groupable = (v: TiepInvoice) => v.status === "calculated" && !v.group && !v.calc.bad && v.calc.lines.length > 0 && !(v.mud && v.mud.status !== "draft");
+  /**
+   * Conversion standard for one invoice (null = by its date). Recalculates it; a kept FIFO allocation is dropped
+   * because the claims change. Not offered once a MUD is saved.
+   */
+  async function setStd(v: TiepInvoice, stdId: string | null) {
+    if (!company) return;
+    try {
+      await saveInvoiceExt(supabase, company.id, user.id, v.inv.id, { std_id: stdId });
+      if (v.mud?.prop_alloc) await updateMud(supabase, user.id, v.mud.id, { prop_alloc: null });
+      const name = stdId ? stdShort(standards.find((x) => x.id === stdId)!) : "the standard for its date";
+      flash(`${v.inv.invoice_no} is now calculated with ${name}.`);
+      await reload();
+    } catch (e) {
+      flash(
+        "Could not change the standard: " +
+          (e instanceof Error ? e.message : String(e)) +
+          (/std_id/i.test(String(e)) ? ". Run supabase/migrations/0029_tiep_invoice_tiep_override.sql in the Supabase SQL Editor." : ""),
+        true,
+      );
+    }
+  }
+
   async function makeGroup(name: string, existing: string | null) {
     if (!company) return;
     const ids = [...sel];
@@ -461,7 +483,33 @@ export default function TiepInvoicesView({ type }: { type: "Export" | "Local" })
                             ))}
                         </td>
                       )}
-                      <td>{v.calc.std ? stdShort(v.calc.std) : <span className="text-bad">none</span>}</td>
+                      <td>
+                        {p.edit && v.status !== "void" && !v.group && (!v.mud || v.mud.status === "draft") && standards.length > 0 ? (
+                          <>
+                            <select
+                              className="control py-0.5 text-[12px]"
+                              value={v.ext?.std_id ?? ""}
+                              aria-label={`Conversion standard for ${v.inv.invoice_no}`}
+                              title="Conversion standard for this invoice. By date uses the standard whose period covers the invoice date."
+                              onChange={(e) => void setStd(v, e.target.value || null)}
+                            >
+                              <option value="">
+                                By date{stdOf(standards, v.inv.invoice_date) ? ` (${stdShort(stdOf(standards, v.inv.invoice_date)!)})` : " (none)"}
+                              </option>
+                              {standards.map((x) => (
+                                <option key={x.id} value={x.id}>
+                                  {stdShort(x)}
+                                </option>
+                              ))}
+                            </select>
+                            {v.ext?.std_id && <div className="text-[11px] text-warn">chosen for this invoice</div>}
+                          </>
+                        ) : v.calc.std ? (
+                          stdShort(v.calc.std)
+                        ) : (
+                          <span className="text-bad">none</span>
+                        )}
+                      </td>
                       <td className="num">{fx(v.calc.tot.qty, 2)}</td>
                       <td className="num">
                         <b>{fx(v.calc.tot.raw, 2)}</b>

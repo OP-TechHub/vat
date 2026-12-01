@@ -81,7 +81,7 @@ export default function MudDialog({ subject: s, onClose }: { subject: MudSubject
   const canEdit = (s.type === "Local" ? perm.local : perm.exports).edit;
   const status = s.mud?.status ?? "draft";
   const locked = status !== "draft";
-  const st = stdFor(standards, s.date);
+  const st = s.calc.std ?? stdFor(standards, s.date);
   const M = useMemo(() => mudCompute(s.calc, st, s.plBoxes), [s.calc, st, s.plBoxes]);
   const own = useMemo(() => ownPlanned(cancels, s.mud?.id ?? null), [cancels, s.mud]);
 

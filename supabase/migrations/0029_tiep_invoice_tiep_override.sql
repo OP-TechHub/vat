@@ -8,4 +8,8 @@ set search_path = vat_claims, public;
 
 alter table tiep_invoice_ext add column if not exists tov jsonb;
 
+-- Conversion standard chosen for one invoice instead of the one whose period covers its date (Exports and
+-- Local Sales Registers). Null = by date. A standard that is deleted falls back to by date.
+alter table tiep_invoice_ext add column if not exists std_id uuid references tiep_standards (id) on delete set null;
+
 notify pgrst, 'reload schema';
