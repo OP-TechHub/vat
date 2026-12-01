@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useApp } from "../AppShell";
 import { useTiep } from "./TiepProvider";
-import { Modal, n2 } from "./ui";
+import { Modal, n2, SearchSelect } from "./ui";
 import { fdate, skuIsConfirmed, stdFor, type TiepLine } from "@/lib/tiep/model";
 import {
   fifoAlloc,
@@ -620,18 +620,20 @@ export default function MudDialog({ subject: s, onClose }: { subject: MudSubject
                     )}
                     <td className="whitespace-normal min-w-[280px]">
                       {can ? (
-                        <select className="control max-w-[340px]" value={a.key} onChange={(e) => edit(ci, ai, { key: e.target.value })}>
-                          <option value="">Choose import line…</option>
-                          {C.all
+                        <SearchSelect
+                          className="w-[340px] max-w-full"
+                          ariaLabel={`Import line for ${c.label}`}
+                          placeholder="Choose import line…"
+                          value={a.key}
+                          onChange={(key) => edit(ci, ai, { key })}
+                          options={C.all
                             .filter((x) => x.avail > 0 || x.line.key === a.key)
-                            .map((x) => (
-                              <option key={x.line.key} value={x.line.key}>
-                                {x.late ? "⚠ " : ""}
-                                {x.line.cusdec} · {fdate(x.line.date)} · {x.line.desc.slice(0, 28)} · bal {fx(x.avail, 2)} {x.line.uom}
-                                {x.late ? " · AFTER INVOICE DATE" : ""}
-                              </option>
-                            ))}
-                        </select>
+                            .map((x) => ({
+                              value: x.line.key,
+                              warn: x.late,
+                              label: `${x.late ? "⚠ " : ""}${x.line.cusdec} · ${fdate(x.line.date)} · ${x.line.desc.slice(0, 28)} · bal ${fx(x.avail, 2)} ${x.line.uom}${x.late ? " · AFTER INVOICE DATE" : ""}`,
+                            }))}
+                        />
                       ) : r ? (
                         `${r.cusdec} · ${fdate(r.date)}`
                       ) : (

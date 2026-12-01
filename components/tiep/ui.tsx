@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import type { LineStatus, Req, TiepLine } from "@/lib/tiep/model";
@@ -159,6 +159,144 @@ export function Modal({
         )}
       </div>
     </dialog>
+  );
+}
+
+export type SearchOption = { value: string; label: string; warn?: boolean };
+
+/**
+ * Drop-down with type-to-search: shows the chosen option; typing filters the list (every word must appear, any
+ * order). Arrow keys + Enter pick, Esc closes. The list is position:fixed so scrolling table cells and modals
+ * don't clip it.
+ */
+export function SearchSelect({
+  value,
+  options,
+  onChange,
+  placeholder = "Choose…",
+  className = "",
+  ariaLabel,
+}: {
+  value: string;
+  options: SearchOption[];
+  onChange: (v: string) => void;
+  placeholder?: string;
+  className?: string;
+  ariaLabel?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState("");
+  const [hi, setHi] = useState(0);
+  const [pos, setPos] = useState<{ left: number; top?: number; bottom?: number; width: number; maxH: number } | null>(null);
+  const inRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+  const cur = options.find((o) => o.value === value);
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const shown = words.length ? options.filter((o) => words.every((w) => o.label.toLowerCase().includes(w))) : options;
+
+  function place() {
+    const r = inRef.current?.getBoundingClientRect();
+    if (!r) return;
+    const below = window.innerHeight - r.bottom - 8;
+    const above = r.top - 8;
+    const width = Math.max(r.width, 420);
+    const left = Math.min(r.left, window.innerWidth - width - 8);
+    setPos(below >= 240 || below >= above ? { left, top: r.bottom + 2, width, maxH: Math.min(320, below) } : { left, bottom: window.innerHeight - r.top + 2, width, maxH: Math.min(320, above) });
+  }
+  function show() {
+    place();
+    setQ("");
+    setHi(Math.max(0, options.findIndex((o) => o.value === value)));
+    setOpen(true);
+  }
+  function pick(o: SearchOption | undefined) {
+    if (o && o.value !== value) onChange(o.value);
+    setOpen(false);
+    inRef.current?.blur();
+  }
+
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: MouseEvent) => {
+      if (e.target !== inRef.current && !listRef.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const move = () => place();
+    document.addEventListener("mousedown", away);
+    window.addEventListener("resize", move);
+    document.addEventListener("scroll", move, true);
+    return () => {
+      document.removeEventListener("mousedown", away);
+      window.removeEventListener("resize", move);
+      document.removeEventListener("scroll", move, true);
+    };
+  }, [open]);
+  useEffect(() => {
+    listRef.current?.querySelector<HTMLElement>(`[data-i="${hi}"]`)?.scrollIntoView({ block: "nearest" });
+  }, [hi, open]);
+
+  return (
+    <>
+      <input
+        ref={inRef}
+        className={"control " + className + (cur?.warn && !open ? " text-bad" : "")}
+        role="combobox"
+        aria-expanded={open}
+        aria-label={ariaLabel}
+        placeholder={open ? "Type to search…" : placeholder}
+        title={cur?.label}
+        value={open ? q : (cur?.label ?? "")}
+        onFocus={show}
+        onClick={() => !open && show()}
+        onChange={(e) => {
+          setQ(e.target.value);
+          setHi(0);
+          if (!open) show();
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowDown") {
+            e.preventDefault();
+            if (!open) show();
+            else setHi((h) => Math.min(h + 1, shown.length - 1));
+          } else if (e.key === "ArrowUp") {
+            e.preventDefault();
+            setHi((h) => Math.max(h - 1, 0));
+          } else if (e.key === "Enter") {
+            e.preventDefault();
+            if (open) pick(shown[hi]);
+          } else if (e.key === "Escape" && open) {
+            e.preventDefault();
+            e.stopPropagation();
+            setOpen(false);
+          } else if (e.key === "Tab") setOpen(false);
+        }}
+      />
+      {open && pos && (
+        <ul
+          ref={listRef}
+          role="listbox"
+          className="fixed z-50 m-0 p-0 list-none overflow-auto rounded-md border border-line bg-surface shadow-lg text-[12px]"
+          style={{ left: pos.left, top: pos.top, bottom: pos.bottom, width: pos.width, maxHeight: pos.maxH }}
+        >
+          {shown.length === 0 && <li className="px-2 py-1.5 text-muted">No match for “{q}”</li>}
+          {shown.map((o, i) => (
+            <li
+              key={o.value}
+              data-i={i}
+              role="option"
+              aria-selected={o.value === value}
+              className={"px-2 py-1.5 cursor-pointer" + (i === hi ? " bg-accent-soft" : "") + (o.value === value ? " font-semibold" : "") + (o.warn ? " text-bad" : "")}
+              onMouseEnter={() => setHi(i)}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                pick(o);
+              }}
+            >
+              {o.label}
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
   );
 }
 
