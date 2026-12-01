@@ -36,6 +36,10 @@ export interface InvoiceExt {
   export_e: string | null;
   export_e_src: string | null;
   yov: Record<string, number> | null;
+  /** TIEP item for a sales line on this invoice only (lineKey → product); the item mapping is left as it is. */
+  tov?: Record<string, string> | null;
+  /** Conversion standard chosen for this invoice instead of the one for its date. */
+  std_id?: string | null;
   pl: Record<string, string | number> | null;
   pl_rows: PlRow[] | null;
   docs: Partial<Record<"invoice" | "packing" | "cusdec" | "other", DocRef>>;
@@ -186,6 +190,10 @@ export interface CalcLine {
   yield: number | null;
   yieldStd: number | null;
   yov: boolean;
+  /** TIEP item chosen on this invoice instead of the mapped one. */
+  tov: boolean;
+  /** TIEP item from the item mapping (as tiep unless tov). */
+  tiepMapped: string;
   raw: number;
   mat: Record<string, number>;
   status: LineStatus;
@@ -207,13 +215,28 @@ export interface CalcInput {
   date: string | null;
 }
 
+/** Key of a sales line for a per-invoice TIEP item: item no. and description. */
+export const lineKey = (code: string | null | undefined, desc: string | null | undefined) => `${normP(code ?? "")}|${normP(desc ?? "")}`;
+
 /** Consumption of one sales line: whole fish = qty ÷ yield, each material = whole fish × its quantity per kg. */
 export function calcLine(
   r: CalcInput,
-  ctx: { standards: Standard[]; skus: SkuItem[]; productMap: Record<string, string>; yov?: Record<string, number> | null },
+  ctx: {
+    standards: Standard[];
+    skus: SkuItem[];
+    productMap: Record<string, string>;
+    yov?: Record<string, number> | null;
+    tov?: Record<string, string> | null;
+    /** Standard chosen for this invoice instead of the one for its date. */
+    stdId?: string | null;
+  },
 ): CalcLine {
-  const st = stdFor(ctx.standards, r.date);
-  const mm = st ? matchProduct(r.desc || r.code, r.code, st, ctx.skus, ctx.productMap) : null;
+  const st = stdOf(ctx.standards, r.date, ctx.stdId);
+  const mapped = st ? matchProduct(r.desc || r.code, r.code, st, ctx.skus, ctx.productMap) : null;
+  // A TIEP item chosen for this invoice replaces the mapped one, if the standard lists it.
+  const pick = st && ctx.tov ? ctx.tov[lineKey(r.code, r.desc)] : undefined;
+  const picked = pick && st ? st.yields.find((y) => normP(y.product) === normP(pick)) : undefined;
+  const mm: Match = picked ?? mapped;
   const y = mm && "product" in mm ? mm : null;
   const sk = skuFind(ctx.skus, r.code, r.desc);
   const o: CalcLine = {
@@ -237,6 +260,8 @@ export function calcLine(
     yield: y ? num(y.yield) : null,
     yieldStd: null,
     yov: false,
+    tov: !!picked && !(mapped && "product" in mapped && normP(mapped.product) === normP(picked.product)),
+    tiepMapped: mapped && "product" in mapped ? mapped.product : mapped && "missing" in mapped ? mapped.missing : "",
     raw: 0,
     mat: {},
     status: "",
@@ -286,8 +311,13 @@ export function calcInvoice(rows: CalcInput[], date: string | null, ctx: Paramet
     tot,
     bad: lines.filter((l) => l.status !== "OK" && l.status !== "Excluded").length,
     exc: lines.filter((l) => l.status === "Excluded").length,
-    std: stdFor(ctx.standards, date),
+    std: stdOf(ctx.standards, date, ctx.stdId),
   };
+}
+
+/** The standard chosen for an invoice, else the one whose period covers the date. */
+export function stdOf(standards: Standard[], date: string | null, stdId?: string | null): Standard | null {
+  return (stdId && standards.find((s) => s.id === stdId)) || stdFor(standards, date);
 }
 
 /** Rows to calculate for a sales invoice: its lines (charge lines left out), with packing-list boxes / gross / best-before. */
@@ -474,7 +504,7 @@ export function computeProposals(subjects: Subject[], standards: Standard[], lin
   const short = new Map<string, { label: string; uom: string; short: number }[]>();
   for (const s of sorted) {
     if (!s.calc.lines.some((l) => l.status === "OK")) continue;
-    const M = mudCompute(s.calc, stdFor(standards, s.date), s.plBoxes);
+    const M = mudCompute(s.calc, s.calc.std ?? stdFor(standards, s.date), s.plBoxes);
     usedBefore.set(s.id, new Map(used));
     for (const c of M.claims) {
       const kept = s.propAlloc?.find((x) => x.label === c.label);
@@ -543,7 +573,7 @@ export function buildInvoiceViews(
     const lines = linesOf.get(inv.id) ?? [];
     const mud = mudOf.get(inv.id);
     const group = ext?.group_id ? groupOf.get(ext.group_id) : undefined;
-    const calc = calcInvoice(invoiceRows(inv, lines, ext), inv.invoice_date, { ...ctx, yov: ext?.yov });
+    const calc = calcInvoice(invoiceRows(inv, lines, ext), inv.invoice_date, { ...ctx, yov: ext?.yov, tov: ext?.tov, stdId: ext?.std_id });
     return { inv, lines, ext, mud, group, calc, status: statusOf(group ?? mud, inv, ext), exportE: ext?.export_e || inv.export_cusdec || "" };
   });
   const byId = new Map(invoices.map((v) => [v.inv.id, v]));

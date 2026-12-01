@@ -11,7 +11,19 @@ const fx = (v: number, d: number) => (isFinite(v) ? v.toLocaleString("en-US", { 
 const f2 = (x: number) => fx(x, 2);
 const f0 = (x: number) => fx(Math.round(x), 0);
 const fq = (x: number) => fx(x, Math.abs(x % 1) > 1e-9 ? 2 : 0);
-const dotDate = (iso: string | null | undefined) => (iso ? iso.split("-").reverse().join(".") : "");
+/**
+ * Conversion ratio as written on the form: "as above" for feed claimed at the table-1 FCR, "1:1" per carton,
+ * else the usage per kg of whole fish ("96 kg / 1000 kg", or "1 L / 2,022 kg" when under one unit per tonne).
+ */
+export function claimRatio(c: Pick<Claim, "basis" | "per1000" | "uom">, fcr: number): string {
+  if (c.basis === "boxes") return "1:1";
+  const p = c.per1000;
+  if (!(p > 0)) return "–";
+  if (fcr > 0 && Math.abs(p - fcr * 1000) < 1e-6) return "as above";
+  const u = /^l(tr|itre)?$/i.test(c.uom.trim()) ? "L" : c.uom.trim().toLowerCase();
+  return p >= 1 ? `${fq(p)} ${u} / 1000 kg` : `1 ${u} / ${fx(Math.floor(1000 / p + 0.01), 0)} kg`;
+}
+const dotDate =(iso: string | null | undefined) => (iso ? iso.split("-").reverse().join(".") : "");
 
 const CSS = `
 body{margin:0;background:#eef1f2;padding:16px}
@@ -53,13 +65,15 @@ export function mudFormHtml(o: MudFormInput): string {
   const qs = rows1.reduce((a, r) => a + r.qty, 0);
   const ws = rows1.reduce((a, r) => a + r.whole, 0);
   const rs = rows1.reduce((a, r) => a + r.rm, 0);
+  const fcr = rows1[0]?.ratio ?? 2;
   let t2 = "";
   let tq = 0;
   let tl = 0;
   for (const c of claims) {
     const al = c.alloc.filter((a) => a.key && a.qty > 0);
+    const head = `<td>${esc(c.label)}</td><td class="c">${esc(claimRatio(c, fcr))}</td>`;
     if (!al.length) {
-      t2 += `<tr><td class="miss">not chosen</td><td>${esc(c.label)}</td><td>${esc(c.hs)}</td><td class="r">${fq(c.req)}</td><td class="c">${esc(c.uom)}</td><td class="r miss">–</td></tr>`;
+      t2 += `<tr>${head}<td class="miss">not chosen</td><td>${esc(c.hs)}</td><td class="r">${fq(c.req)}</td><td class="c">${esc(c.uom)}</td><td class="r miss">–</td></tr>`;
       continue;
     }
     for (const a of al) {
@@ -67,7 +81,7 @@ export function mudFormHtml(o: MudFormInput): string {
       const li = liabOf(a, lineOf);
       tq += a.qty;
       tl += li;
-      t2 += `<tr><td>${esc(r?.cusdec ?? a.key.split("|")[0])} - ${dotDate(r?.date)}</td><td>${esc(c.label)}</td><td>${esc(c.hs)}</td><td class="r">${fq(a.qty)}</td><td class="c">${esc(c.uom)}</td><td class="r">${f2(li)}</td></tr>`;
+      t2 += `<tr>${head}<td>${esc(r?.cusdec ?? a.key.split("|")[0])} - ${dotDate(r?.date)}</td><td>${esc(c.hs)}</td><td class="r">${fq(a.qty)}</td><td class="c">${esc(c.uom)}</td><td class="r">${f2(li)}</td></tr>`;
     }
   }
   const t1 = rows1.length
@@ -88,10 +102,10 @@ export function mudFormHtml(o: MudFormInput): string {
 <div class="g2"><span></span><span>Export Entry No</span><span${o.exportE ? "" : ' class="miss"'}>${esc(o.exportE || "(enter E no.)")}</span><span>Export Product</span><span style="text-align:right">${esc(o.product)}</span>
 <span class="gap"></span><span>02</span><span>Date</span><span>${dotDate(o.date)}</span><span>HS Code</span><span style="text-align:right">${esc(o.hs)}</span>
 <span></span><span>Office Code</span><span>${esc(o.office)}</span><span>Quantity</span><span style="text-align:right">${rows1.length ? f2(qs) : ""}</span></div>
-<table><thead><tr><th>Description</th><th>Quantity (Kg)</th><th>Yield</th><th>Quantity in whole (Kg)</th><th>Conversion Ratio</th><th>Raw Materials Utilized (Kg)</th></tr></thead><tbody>${t1}</tbody>
+<table><thead><tr><th>Item Description</th><th>Quantity (Kg)</th><th>Yield</th><th>Quantity in whole (Kg)</th><th>Conversion Ratio</th><th>Raw Materials Utilized (Kg)</th></tr></thead><tbody>${t1}</tbody>
 <tfoot><tr><td>Total</td><td class="r">${rows1.length ? f2(qs) : ""}</td><td></td><td class="r">${rows1.length ? f0(ws) : ""}</td><td></td><td class="r">${rows1.length ? f0(rs) : ""}</td></tr></tfoot></table>
-<table><thead><tr><th>Import CUSDEC No / GRN date</th><th>Item</th><th>H S Code</th><th>Quantity Usage (Kg)</th><th>UOM</th><th>Liability for Guarantee (LKR)</th></tr></thead><tbody>${t2}</tbody>
-<tfoot><tr><td></td><td></td><td class="c">Total</td><td class="r">${fq(tq)}</td><td></td><td class="r">${f2(tl)}</td></tr></tfoot></table>
+<table><thead><tr><th>Item Description</th><th>Conversion Ratio</th><th>Import CUSDEC No / GRN date</th><th>H S Code</th><th>Quantity Usage (Kg)</th><th>UOM</th><th>Liability for Guarantee (LKR)</th></tr></thead><tbody>${t2}</tbody>
+<tfoot><tr><td></td><td></td><td></td><td class="c">Total</td><td class="r">${fq(tq)}</td><td></td><td class="r">${f2(tl)}</td></tr></tfoot></table>
 <div class="sig"><b>Consignee/Declarant</b><br>Name${C.declarant ? " &nbsp; " + esc(C.declarant) : ""}<br>CHA No${C.cha ? " &nbsp; " + esc(C.cha) : ""}<br>Signature</div>
 </div></body></html>`;
 }

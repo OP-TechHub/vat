@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useApp } from "../AppShell";
 import { useTiep } from "./TiepProvider";
-import { Modal, n2 } from "./ui";
+import { Modal, n2, SearchSelect } from "./ui";
 import { fdate, skuIsConfirmed, stdFor, type TiepLine } from "@/lib/tiep/model";
 import {
   fifoAlloc,
@@ -13,6 +13,7 @@ import {
   mudRef,
   ownPlanned,
   skuFind,
+  lineKey,
   type AllocRow,
   type CalcInvoice,
   type Claim,
@@ -80,7 +81,7 @@ export default function MudDialog({ subject: s, onClose }: { subject: MudSubject
   const canEdit = (s.type === "Local" ? perm.local : perm.exports).edit;
   const status = s.mud?.status ?? "draft";
   const locked = status !== "draft";
-  const st = stdFor(standards, s.date);
+  const st = s.calc.std ?? stdFor(standards, s.date);
   const M = useMemo(() => mudCompute(s.calc, st, s.plBoxes), [s.calc, st, s.plBoxes]);
   const own = useMemo(() => ownPlanned(cancels, s.mud?.id ?? null), [cancels, s.mud]);
 
@@ -188,6 +189,38 @@ export default function MudDialog({ subject: s, onClose }: { subject: MudSubject
       setKept(false);
     } catch (e) {
       flash("Could not re-propose: " + (e instanceof Error ? e.message : String(e)), true);
+    }
+    setBusy(false);
+  }
+
+  /**
+   * TIEP item used on this invoice for the lines now claimed as `from`: recalculates whole fish and the claims.
+   * Kept on the invoice only (tiep_invoice_ext.tov); the item mapping in Settings is not changed. Choosing a
+   * line's mapped item again removes its override.
+   */
+  async function setTiep(from: string, to: string) {
+    if (!company || !s.invoice || from === to) return;
+    const t: Record<string, string> = { ...(s.invoice.ext?.tov ?? {}) };
+    const affected = s.calc.lines.filter((l) => l.status === "OK" && l.tiep === from);
+    for (const l of affected) {
+      const k = lineKey(l.code, l.desc);
+      if (l.tiepMapped === to) delete t[k];
+      else t[k] = to;
+    }
+    setBusy(true);
+    try {
+      await saveInvoiceExt(supabase, company.id, user.id, s.invoice.inv.id, { tov: Object.keys(t).length ? t : null });
+      if (s.mud?.prop_alloc) await updateMud(supabase, user.id, s.mud.id, { prop_alloc: null });
+      flash(`${s.label}: ${from} is claimed as ${to} on this invoice only; the item mapping is unchanged. Recalculated.`);
+      onClose();
+      await reload();
+    } catch (e) {
+      flash(
+        "Could not change the TIEP item: " +
+          (e instanceof Error ? e.message : String(e)) +
+          (/tov/i.test(String(e)) ? ". Run supabase/migrations/0029_tiep_invoice_tiep_override.sql in the Supabase SQL Editor." : ""),
+        true,
+      );
     }
     setBusy(false);
   }
@@ -437,11 +470,44 @@ export default function MudDialog({ subject: s, onClose }: { subject: MudSubject
             {M.rows1.map((r) => {
               const ln = s.calc.lines.find((l) => l.status === "OK" && l.tiep === r.desc);
               const ed = canEdit && !locked && s.kind === "invoice";
+              const changed = s.calc.lines.filter((l) => l.status === "OK" && l.tiep === r.desc && l.tov);
               return (
-                <tr key={r.desc} className={ln?.yov ? "bg-warn-soft" : undefined}>
+                <tr key={r.desc} className={ln?.yov || changed.length ? "bg-warn-soft" : undefined}>
                   <td>
-                    {r.desc}
+                    {ed && s.calc.std ? (
+                      <select
+                        className="control max-w-[260px]"
+                        value={r.desc}
+                        disabled={busy}
+                        aria-label={`TIEP item for ${r.desc} on this invoice`}
+                        title="TIEP item for these lines on this invoice only. The item mapping in Settings is not changed."
+                        onChange={(e) => void setTiep(r.desc, e.target.value)}
+                      >
+                        {s.calc.std.yields.map((y) => (
+                          <option key={y.product} value={y.product}>
+                            {y.product} ({fx(y.yield * 100, 0)}%)
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      r.desc
+                    )}
                     {unconfirmed.has(r.desc) && <span className="chip chip-bad ml-1">Not confirmed</span>}
+                    {changed.length > 0 && (
+                      <div className="text-[11px] text-muted">
+                        changed on this invoice · mapped as {[...new Set(changed.map((l) => l.tiepMapped))].join(", ")}
+                        {ed && (
+                          <button
+                            type="button"
+                            className="underline ml-1"
+                            disabled={busy}
+                            onClick={() => void setTiep(r.desc, changed[0].tiepMapped)}
+                          >
+                            reset
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </td>
                   <td className="num">{fx(r.qty, 2)}</td>
                   <td className="num">
@@ -554,18 +620,20 @@ export default function MudDialog({ subject: s, onClose }: { subject: MudSubject
                     )}
                     <td className="whitespace-normal min-w-[280px]">
                       {can ? (
-                        <select className="control max-w-[340px]" value={a.key} onChange={(e) => edit(ci, ai, { key: e.target.value })}>
-                          <option value="">Choose import line…</option>
-                          {C.all
+                        <SearchSelect
+                          className="w-[340px] max-w-full"
+                          ariaLabel={`Import line for ${c.label}`}
+                          placeholder="Choose import line…"
+                          value={a.key}
+                          onChange={(key) => edit(ci, ai, { key })}
+                          options={C.all
                             .filter((x) => x.avail > 0 || x.line.key === a.key)
-                            .map((x) => (
-                              <option key={x.line.key} value={x.line.key}>
-                                {x.late ? "⚠ " : ""}
-                                {x.line.cusdec} · {fdate(x.line.date)} · {x.line.desc.slice(0, 28)} · bal {fx(x.avail, 2)} {x.line.uom}
-                                {x.late ? " · AFTER INVOICE DATE" : ""}
-                              </option>
-                            ))}
-                        </select>
+                            .map((x) => ({
+                              value: x.line.key,
+                              warn: x.late,
+                              label: `${x.late ? "⚠ " : ""}${x.line.cusdec} · ${fdate(x.line.date)} · ${x.line.desc.slice(0, 28)} · bal ${fx(x.avail, 2)} ${x.line.uom}${x.late ? " · AFTER INVOICE DATE" : ""}`,
+                            }))}
+                        />
                       ) : r ? (
                         `${r.cusdec} · ${fdate(r.date)}`
                       ) : (
