@@ -546,6 +546,19 @@ export default function MudDialog({ subject: s, onClose }: { subject: MudSubject
               <button
                 className="btn"
                 type="button"
+                disabled={busy}
+                title={
+                  prioAt
+                    ? "Put this MUD back in the FIFO queue by invoice date"
+                    : "Allocate this MUD first: FIFO gives it the oldest free import lines before the other MUDs pending confirmation, and recalculates theirs"
+                }
+                onClick={() => void togglePriority()}
+              >
+                {prioAt ? "Remove priority" : "⚑ Prioritise"}
+              </button>
+              <button
+                className="btn"
+                type="button"
                 disabled={busy || !dirty}
                 title="Keep these changes for later without reserving the import quantities"
                 onClick={() => void saveDraft()}
@@ -572,19 +585,15 @@ export default function MudDialog({ subject: s, onClose }: { subject: MudSubject
           Date {fdate(s.date) || "—"} · standard {st ? st.short || st.name : <span className="text-bad">none for this date</span>} · FCR {M.fcr}
           {s.kind === "group" && ` · ${s.group?.members.length ?? 0} invoices`}
         </div>
-        {!locked && (
-          <label
-            className={"flex items-center gap-1.5 pb-1.5 text-xs " + (prioAt ? "font-semibold text-warn" : "text-muted")}
-            title="Allocate this MUD first: FIFO gives it the oldest free import lines before the other MUDs pending confirmation, and recalculates theirs"
-          >
-            <input type="checkbox" checked={!!prioAt} disabled={!editable || busy} onChange={() => void togglePriority()} />
-            ⚑ Prioritise this MUD
-            {prioAt && prioRank != null && (
-              <span className="font-normal text-muted">
-                · allocated {prioCount > 1 ? `${ordinal(prioRank)} of ${prioCount} prioritised` : "first"}, before the other MUDs pending confirmation
+        {!locked && prioAt && (
+          <div className="pb-1.5 text-xs">
+            <span className="chip chip-open">⚑ Prioritised</span>
+            {prioRank != null && (
+              <span className="text-muted ml-1">
+                allocated {prioCount > 1 ? `${ordinal(prioRank)} of ${prioCount} prioritised` : "first"}, before the other MUDs pending confirmation
               </span>
             )}
-          </label>
+          </div>
         )}
       </div>
       {status === "saved" && (
