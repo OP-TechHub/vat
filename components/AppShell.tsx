@@ -268,7 +268,11 @@ export default function AppShell({
   }, [pathname]);
 
   const patchInvoice = useCallback((inv: Invoice) => {
-    setData((d) => ({ ...d, invoices: d.invoices.map((x) => (x.id === inv.id ? inv : x)) }));
+    // Replaces the invoice, or adds it (an invoice of another year now claimed in this one).
+    setData((d) => ({
+      ...d,
+      invoices: d.invoices.some((x) => x.id === inv.id) ? d.invoices.map((x) => (x.id === inv.id ? inv : x)) : [...d.invoices, inv],
+    }));
   }, []);
   const patchScheduleLine = useCallback((line: ScheduleLine) => {
     setData((d) => ({ ...d, schedule: d.schedule.map((x) => (x.id === line.id ? line : x)) }));

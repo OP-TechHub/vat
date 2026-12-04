@@ -2,7 +2,7 @@
  * Report calculations ported from reference/prototype.html (vSummary, retCalc).
  * Pure functions over rows from the invoice_claim_status and schedule_line_match views.
  */
-import { monthKey, sum } from "./format";
+import { mLabel, monthKey, norm, sum } from "./format";
 import { customsEntryMonth } from "./matchDocuments";
 import type { CustomsEntry, ExportSale, Invoice, ReturnField, ScheduleLine, VatReturn } from "./types";
 
@@ -137,9 +137,16 @@ export interface MatrixRow {
   total: number;
 }
 
-/** Posting month by claimed month. Claimed-month columns are the months any invoice was claimed in. */
-export function matrix(rows: Invoice[], months: string[]): { columns: string[]; rows: MatrixRow[]; total: MatrixRow } {
-  const columns = months.filter((k) => rows.some((r) => cm(r) === k));
+/**
+ * Posting month by claimed month. Claimed-month columns are the months any invoice was claimed in, plus the
+ * return months with schedule lines (so every return can be reconciled, see claimRecon).
+ */
+export function matrix(
+  rows: Invoice[],
+  months: string[],
+  schedule: ScheduleLine[] = [],
+): { columns: string[]; rows: MatrixRow[]; total: MatrixRow } {
+  const columns = months.filter((k) => rows.some((r) => cm(r) === k) || schedule.some((s) => rm(s) === k));
   const build = (a: Invoice[], label: string): MatrixRow => ({
     month: label,
     byClaimMonth: Object.fromEntries(
@@ -155,6 +162,113 @@ export function matrix(rows: Invoice[], months: string[]): { columns: string[]; 
   }
   return { columns, rows: out, total: build(rows, "Total") };
 }
+
+/**
+ * Ledger invoice a schedule line's ledger reference points to: the invoice no. (preferred) or the external
+ * document no., ignoring case and spaces.
+ */
+export function findByRef(ref: string | null | undefined, invoices: Invoice[]): Invoice | undefined {
+  const k = norm(ref);
+  if (!k) return undefined;
+  return invoices.find((r) => norm(r.invoice_no) === k) ?? invoices.find((r) => norm(r.external_doc_no) === k);
+}
+
+/** The ledger invoice of a schedule line: by its ledger reference, else matched by tax invoice no. */
+export function invoiceOfLine(s: ScheduleLine, invoices: Invoice[]): Invoice | undefined {
+  return findByRef(s.ledger_reference, invoices) ?? (s.ledger_invoice_no ? invoices.find((r) => r.invoice_no === s.ledger_invoice_no) : undefined);
+}
+
+export type ReconKind = "notInLedger" | "otherMonth" | "outsideYear" | "notInSchedule" | "amountDiff";
+
+export const RECON_LABEL: Record<ReconKind, string> = {
+  notInLedger: "In the VAT return, not in the ledger",
+  otherMonth: "In the VAT return, ledger invoice claimed in another month",
+  outsideYear: "In the VAT return, ledger invoice posted outside this tax year",
+  notInSchedule: "Claimed from ledger, not on this month’s schedule",
+  amountDiff: "In both, amounts differ",
+};
+
+/** One document number of the difference between a return month's schedule and the ledger claimed in it. */
+export interface ReconItem {
+  kind: ReconKind;
+  docNo: string;
+  supplier: string;
+  scheduleVat: number;
+  ledgerAmount: number;
+  /** scheduleVat - ledgerAmount */
+  diff: number;
+  lines: ScheduleLine[];
+  invoices: Invoice[];
+  note: string;
+}
+
+/**
+ * Difference between the VAT return (schedule) of return month `k` and the ledger claimed in `k` as shown in the
+ * posting-month-by-claimed-month table (invoices posted in the year). Split by document number, so the items add
+ * up exactly to the difference.
+ */
+export function claimRecon(yearRows: Invoice[], allRows: Invoice[], schedule: ScheduleLine[], k: string) {
+  const S = schedule.filter((s) => rm(s) === k);
+  const L = yearRows.filter((r) => cm(r) === k);
+  const keys = new Map<string, { lines: ScheduleLine[]; invoices: Invoice[] }>();
+  const at = (key: string) => keys.get(key) ?? (keys.set(key, { lines: [], invoices: [] }), keys.get(key)!);
+  const invKey = (r: Invoice) => norm(r.external_doc_no) || "#i" + r.id;
+  for (const s of S) {
+    // A line whose ledger reference names an invoice is paired with that invoice.
+    const ref = findByRef(s.ledger_reference, allRows);
+    at(ref ? invKey(ref) : norm(s.tax_invoice_no) || "#s" + s.id).lines.push(s);
+  }
+  for (const r of L) at(invKey(r)).invoices.push(r);
+
+  const items: ReconItem[] = [];
+  for (const [key, { lines, invoices }] of keys) {
+    const scheduleVat = sum(lines, (s) => s.vat_amount);
+    const ledgerAmount = sum(invoices, (r) => r.amount_lcy);
+    const diff = scheduleVat - ledgerAmount;
+    if (Math.abs(diff) < 0.005) continue;
+    let kind: ReconKind;
+    let note = "";
+    let shown = invoices;
+    if (!invoices.length) {
+      const byRef = lines.map((s) => findByRef(s.ledger_reference, allRows)).filter((r): r is Invoice => !!r);
+      const others = byRef.length ? byRef : key.startsWith("#") ? [] : allRows.filter((r) => norm(r.external_doc_no) === key);
+      const ledgerNo = lines.find((s) => s.ledger_invoice_no)?.ledger_invoice_no;
+      shown = others;
+      if (!others.length && !ledgerNo) kind = "notInLedger";
+      else if (others.some((r) => cm(r) === k)) {
+        kind = "outsideYear";
+        note = others.map((r) => `${r.invoice_no} posted ${r.posting_date}`).join("; ");
+      } else {
+        kind = "otherMonth";
+        note = others.length
+          ? others.map((r) => `${r.invoice_no}: ${isClaimed(r) ? "claimed " + mLabel(monthKey(r.claim_month)) : "marked Not claimed"}`).join("; ")
+          : `${ledgerNo} (not in this tax year's records)`;
+      }
+    } else if (!lines.length) {
+      kind = "notInSchedule";
+      note = invoices.some((r) => r.manual_claim_month) ? "claim month set manually" : "";
+    } else kind = "amountDiff";
+    const s0 = lines[0];
+    const i0 = invoices[0] ?? shown[0];
+    items.push({
+      kind,
+      docNo: s0?.tax_invoice_no ?? i0?.external_doc_no ?? i0?.invoice_no ?? "",
+      supplier: s0?.supplier_name ?? i0?.vendor_name ?? "",
+      scheduleVat,
+      ledgerAmount,
+      diff,
+      lines,
+      invoices: shown,
+      note: note || shown.map((r) => r.invoice_no).join(", "),
+    });
+  }
+  const order: ReconKind[] = ["notInLedger", "otherMonth", "outsideYear", "notInSchedule", "amountDiff"];
+  items.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind) || Math.abs(b.diff) - Math.abs(a.diff));
+  const scheduleVat = sum(S, (s) => s.vat_amount);
+  const ledgerClaimed = sum(L, (r) => r.amount_lcy);
+  return { month: k, scheduleVat, ledgerClaimed, diff: scheduleVat - ledgerClaimed, items };
+}
+export type ClaimRecon = ReturnType<typeof claimRecon>;
 
 /**
  * Return form fields in display order, with cage references, following the "VAT Return_Upload"
