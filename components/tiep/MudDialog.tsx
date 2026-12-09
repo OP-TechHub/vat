@@ -6,6 +6,7 @@ import { useTiep } from "./TiepProvider";
 import { Modal, n2, SearchSelect } from "./ui";
 import { fdate, skuIsConfirmed, stdFor, type TiepLine } from "@/lib/tiep/model";
 import {
+  byLabel,
   fifoAlloc,
   liabOf,
   mudCands,
@@ -87,7 +88,7 @@ export default function MudDialog({ subject: s, onClose }: { subject: MudSubject
   const status = s.mud?.status ?? "draft";
   const locked = status !== "draft";
   const st = s.calc.std ?? stdFor(standards, s.date);
-  const M = useMemo(() => mudCompute(s.calc, st, s.plBoxes), [s.calc, st, s.plBoxes]);
+  const M = useMemo(() => mudCompute(s.calc, st, s.plBoxes, standards), [s.calc, st, s.plBoxes, standards]);
   const own = useMemo(() => ownPlanned(cancels, s.mud?.id ?? null), [cancels, s.mud]);
 
   // Starting allocation: saved claims, else the kept allocation, else FIFO after the invoices before it.
@@ -96,9 +97,9 @@ export default function MudDialog({ subject: s, onClose }: { subject: MudSubject
     const kept = s.mud?.prop_alloc;
     const used = new Map(proposals.usedBefore.get(s.id) ?? []);
     return M.claims.map((c) => {
-      const sv = saved?.find((x) => x.label === c.label);
+      const sv = byLabel(saved, c.label);
       if (locked && sv) return { ...c, alloc: sv.alloc.map((a) => ({ ...a })) };
-      const k = kept?.find((x) => x.label === c.label);
+      const k = byLabel(kept, c.label);
       if (k) {
         const al = k.alloc.map((a) => ({ ...a }));
         for (const a of al) used.set(a.key, (used.get(a.key) ?? 0) + a.qty);
@@ -379,7 +380,12 @@ export default function MudDialog({ subject: s, onClose }: { subject: MudSubject
             label: c.label,
             hs: c.hs,
             ratio: c.basis === "boxes" ? 1 : c.per1000 / 1000,
-            ratio_text: c.basis === "boxes" ? "1 per box" : String(c.per1000 / 1000),
+            ratio_text:
+              c.basis === "boxes"
+                ? "1 per box"
+                : c.basis === "packing"
+                  ? `${(c.per1000 / 1000).toFixed(4)} per kg product (P01)`
+                  : String(c.per1000 / 1000),
           };
         }),
     );
@@ -778,7 +784,7 @@ export default function MudDialog({ subject: s, onClose }: { subject: MudSubject
                         </td>
                         <td rowSpan={rows.length} className="num">
                           {fx(c.req, 0)}
-                          <div className="text-[11px] text-muted">{c.basis === "boxes" ? "boxes" : fx(c.exact, 2)}</div>
+                          <div className="text-[11px] text-muted">{c.basis === "boxes" ? "boxes" : c.basis === "packing" ? `${fx(c.exact, 2)} · P01` : fx(c.exact, 2)}</div>
                         </td>
                         <td rowSpan={rows.length}>{c.uom}</td>
                       </>
@@ -792,11 +798,11 @@ export default function MudDialog({ subject: s, onClose }: { subject: MudSubject
                           value={a.key}
                           onChange={(key) => edit(ci, ai, { key })}
                           options={C.all
-                            .filter((x) => x.avail > 0 || x.line.key === a.key)
+                            .filter((x) => (x.kindOk && x.avail > 0) || x.line.key === a.key)
                             .map((x) => ({
                               value: x.line.key,
-                              warn: x.late,
-                              label: `${x.late ? "⚠ " : ""}${x.line.cusdec} · ${fdate(x.line.date)} · ${x.line.desc.slice(0, 28)} · bal ${fx(x.avail, 2)} ${x.line.uom}${x.late ? " · AFTER INVOICE DATE" : ""}`,
+                              warn: x.late || !x.kindOk,
+                              label: `${x.late || !x.kindOk ? "⚠ " : ""}${x.line.cusdec}${x.line.splitOf ? " (" + x.line.label + ")" : ""} ·${fdate(x.line.date)} · ${x.line.desc.slice(0, 28)} · bal ${fx(x.avail, 2)} ${x.line.uom}${x.late ? " · AFTER INVOICE DATE" : ""}`,
                             }))}
                         />
                       ) : r ? (
@@ -807,11 +813,16 @@ export default function MudDialog({ subject: s, onClose }: { subject: MudSubject
                       {isLate && r && <div className="chip chip-bad mt-1">Import dated {fdate(r.date)}, after the invoice date</div>}
                       {ai === 0 && !C.all.length && (
                         <div className="text-[11px] text-bad">
-                          No {c.grp} import line in the register{c.kw ? ` (looking for “${c.kw}”)` : ""}
+                          {c.basis === "packing" ? `No import line with HS ${c.hs} in the register` : `No ${c.grp} import line in the register`}
+                          {c.kw ? ` (looking for “${c.kw}”)` : ""}
                         </div>
                       )}
                       {ai === 0 && C.all.length > 0 && !C.fifo.length && !a.key && (
-                        <div className="text-[11px] text-bad">No open {c.kind || c.grp} line found automatically: choose the import line.</div>
+                        <div className="text-[11px] text-bad">
+                          {c.kind && !C.all.some((x) => x.kindOk)
+                            ? `No open import line has the Sub group ${c.kind}: set it on the invoice lines under the CusDec in the Import Register.`
+                            : `No open ${c.kind || c.grp} line found automatically: choose the import line.`}
+                        </div>
                       )}
                     </td>
                     <td className="num">

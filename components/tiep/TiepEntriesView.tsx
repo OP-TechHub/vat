@@ -111,9 +111,20 @@ export function proposalPosts(props: Proposal[], invoices: TiepInvoice[], groups
 
 /** Ledger postings and the FIFO proposals as Posts. */
 export function usePosts() {
-  const { cancels, batches, proposals, invoices, groups } = useTiep();
+  const { cancels, batches, proposals, invoices, groups, canRows } = useTiep();
   const batchOf = useMemo(() => new Map(batches.map((b) => [b.id, b])), [batches]);
-  const posts = useMemo(() => cancels.map((c) => postOf(c, batchOf)), [cancels, batchOf]);
+  // A posting on a split fish feed line becomes one Post per part it went to (quantity and duty pro rata),
+  // so the details add up to the Cancelled and Planned cells of each part.
+  const posts = useMemo(
+    () =>
+      cancels.flatMap((c) => {
+        const p = postOf(c, batchOf);
+        const rs = canRows(c);
+        if (!rs.length || (rs.length === 1 && rs[0].r.key === p.key)) return [p];
+        return rs.map(({ r, q, f }, i) => ({ ...p, id: rs.length > 1 ? `${p.id}~${i}` : p.id, key: r.key, qty: q, duty: p.duty == null ? null : p.duty * f }));
+      }),
+    [cancels, batchOf, canRows],
+  );
   const props = useMemo(() => proposalPosts(proposals.props, invoices, groups), [proposals.props, invoices, groups]);
   const labels = useMemo(() => entryLabels(posts), [posts]);
   return { posts, props, labels };

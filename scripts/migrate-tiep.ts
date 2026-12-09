@@ -84,6 +84,9 @@ const X = {
   documents: col("documents"),
   mudhist: col("mudhist"),
   config: col("config"),
+  // Export of 8 Dec 2026 onwards (migration 0031)
+  cusdocs: col("cusdocs"),
+  feedmap: col("feedmap"),
 };
 const LB = existsSync(join(DIR, "lbdata.json"))
   ? (JSON.parse(readFileSync(join(DIR, "lbdata.json"), "utf8")) as {
@@ -138,9 +141,15 @@ async function insert(table: string, rows: Record<string, unknown>[], returning 
   return out;
 }
 
+/** Hatchery Feed was renamed Hatchery and Nursery Feed (8 Dec 2026). */
+const HNF = "Hatchery and Nursery Feed";
+const feedName = (v: unknown) => (/^hatchery feed$/i.test(String(v ?? "").trim()) ? HNF : txt(v));
+const mimeOf = (f: string) =>
+  /\.png$/i.test(f) ? "image/png" : /\.jpe?g$/i.test(f) ? "image/jpeg" : /\.webp$/i.test(f) ? "image/webp" : /\.gif$/i.test(f) ? "image/gif" : "application/pdf";
+
 async function upload(path: string, file: string) {
   if (!APPLY) return;
-  const { error } = await sb.storage.from("vat-claims").upload(path, readFileSync(file), { contentType: "application/pdf", upsert: true });
+  const { error } = await sb.storage.from("vat-claims").upload(path, readFileSync(file), { contentType: mimeOf(file), upsert: true });
   if (error) fail(`upload ${path}: ${error.message}`);
 }
 
@@ -160,7 +169,8 @@ async function main() {
   log(
     `Export holds: ${X.imports.length} import lines, ${X.cancellations.length} postings, ${X.batches.length} batches, ${X.standards.length} standards, ` +
       `${X.skumap.length} item master rows, ${X.invoices.length} invoices, ${X.documents.length} documents, ${X.mudhist.length} MUD lines, ` +
-      `${LB ? Object.values(LB.hist).reduce((a, r) => a + r.length, 0) : 0} logbook history rows, ${LB?.summary.length ?? 0} logbook summary rows.`,
+      `${LB ? Object.values(LB.hist).reduce((a, r) => a + r.length, 0) : 0} logbook history rows, ${LB?.summary.length ?? 0} logbook summary rows, ` +
+      `${X.imports.filter((i) => i.lineId === "Local").length} local purchases, ${X.cusdocs.length} CusDec invoices, ${X.feedmap.length} feed item mappings.`,
   );
   const warn: string[] = [];
 
@@ -242,16 +252,23 @@ async function main() {
         company_id: COMPANY,
         ...key,
         grp: txt(i.grp),
-        ftype: i.grp === "Fish Feed" ? txt(i.ftype) : null,
+        ftype: i.grp === "Fish Feed" ? feedName(i.ftype) : null,
         req: ["Yes", "Confirm", "No"].includes(i.req) ? i.req : "Yes",
         pending: !!i.pending,
         duty_total: num(i.dutyTotal),
         remarks: txt(i.rem),
         legacy_id: i._id,
+        // Local purchases (H-series): own expiry date as the due date, balance and liability per the listing.
+        line_id: txt(i.lineId),
+        ex_date: iso(i.exDate),
+        list_bal_qty: num(i.listBalQty),
+        list_liability: num(i.listLiability),
+        src: txt(i.src),
       });
   }
   log(`\n1. Import lines: ${matchedExact} matched exactly, ${matchedLoose} matched on CusDec + item + year, ${newEntries.length} added to the Import Register; ` +
-    `${fills.length} matched entries get blank fields filled; ${exts.length} TIEP field rows (${X.imports.length - exts.length} already moved).`);
+    `${fills.length} matched entries get blank fields filled; ${exts.length} TIEP field rows (${X.imports.length - exts.length} already moved), ` +
+    `${exts.filter((x) => x.line_id === "Local").length} of them local purchases.`);
   for (const d of diffs.slice(0, 20)) log("   ! " + d);
   if (diffs.length > 20) log(`   ! … ${diffs.length - 20} more quantity differences`);
   await insert("customs_entries", newEntries, "id");
@@ -260,6 +277,28 @@ async function main() {
     if (error) fail(`customs_entries update: ${error.message}`);
   }
   await insert("tiep_import_ext", exts);
+  // Lines moved before: rename the feed type, and add the local purchase fields where they are missing.
+  const extOld = await all<Record<string, any>>("tiep_import_ext", (q) => q.eq("company_id", COMPANY).not("legacy_id", "is", null));
+  const byLeg = new Map(X.imports.map((i) => [i._id, i]));
+  let extUpd = 0;
+  for (const x of extOld) {
+    const i = byLeg.get(x.legacy_id);
+    if (!i) continue;
+    const patch: Record<string, unknown> = {};
+    if (x.ftype === "Hatchery Feed") patch.ftype = HNF;
+    if (i.lineId && !x.line_id) patch.line_id = txt(i.lineId);
+    if (i.exDate && !x.ex_date) patch.ex_date = iso(i.exDate);
+    if (i.listBalQty != null && x.list_bal_qty == null) patch.list_bal_qty = num(i.listBalQty);
+    if (i.listLiability != null && x.list_liability == null) patch.list_liability = num(i.listLiability);
+    if (i.src && !x.src) patch.src = txt(i.src);
+    if (!Object.keys(patch).length) continue;
+    extUpd++;
+    if (APPLY) {
+      const { error } = await sb.from("tiep_import_ext").update(patch).eq("id", x.id);
+      if (error) fail(`tiep_import_ext update: ${error.message}${/line_id|ex_date|src/.test(error.message) ? " (run migration 0031 first)" : ""}`);
+    }
+  }
+  if (extUpd) log(`   ${extUpd} TIEP field rows moved before get the new feed name or local purchase fields.`);
 
   // ---- 2. Standards and item master ------------------------------------------------------------------------------
   const stdDone = await legacy("tiep_standards");
@@ -276,8 +315,21 @@ async function main() {
     yields: s.yields ?? [],
     materials: s.materials ?? [],
     mud: s.mud ?? [],
+    packing: s.packing ?? [],
+    packing_totals: s.packingTotals ?? null,
+    packing_source: txt(s.packingSource),
     legacy_id: s._id,
   }));
+  // Standards moved before: Annexure P01 packing (added 1 Dec 2026) is written onto them.
+  const pkUpd = X.standards.filter((s) => stdDone.has(s._id) && Array.isArray(s.packing) && s.packing.length);
+  if (APPLY)
+    for (const s of pkUpd) {
+      const { error } = await sb
+        .from("tiep_standards")
+        .update({ packing: s.packing, packing_totals: s.packingTotals ?? null, packing_source: txt(s.packingSource) })
+        .eq("id", stdDone.get(s._id)!);
+      if (error) fail(`tiep_standards packing: ${error.message}${/packing/.test(error.message) ? " (run migration 0031 first)" : ""}`);
+    }
   for (const r of await insert("tiep_standards", stdRows)) stdDone.set(r.legacy_id, r.id);
   const skuDone = await legacy("tiep_skumap");
   const skuRows = X.skumap.filter((x) => !skuDone.has(x._id)).map((x) => ({
@@ -294,7 +346,7 @@ async function main() {
     legacy_id: x._id,
   }));
   await insert("tiep_skumap", skuRows);
-  log(`2. Standards: ${stdRows.length} added. Item master: ${skuRows.length} added (${X.skumap.length - skuRows.length} already moved).`);
+  log(`2. Standards: ${stdRows.length} added, ${pkUpd.length} existing get their P01 packing (${X.standards.filter((s) => s.packing?.length).length} with packing in the export). Item master: ${skuRows.length} added (${X.skumap.length - skuRows.length} already moved).`);
 
   // ---- 3. Batches and postings -----------------------------------------------------------------------------------
   const batchDone = await legacy("tiep_batches");
@@ -332,7 +384,8 @@ async function main() {
     }
     canRows.push({
       company_id: COMPANY,
-      ref: c.ref,
+      // Opening cancellations (mode "opening", e.g. OPEN-H4069-1) may carry no ref: use the id without its line no.
+      ref: c.ref || String(c._id).replace(/-\d+$/, ""),
       seq: Number(String(c._id).match(/-(\d+)$/)?.[1]) || canRows.length + 1,
       type: c.type === "local" ? "local" : "export",
       status: c.status === "Planned" ? "Planned" : "Completed",
@@ -403,7 +456,8 @@ async function main() {
     });
   }
   await insert("tiep_cancellations", canRows);
-  log(`3. Batches: ${batchRows.length} added. Postings: ${canRows.filter((r) => r.source !== "logbook").length} added, ` +
+  log(`3. Batches: ${batchRows.length} added. Postings: ${canRows.filter((r) => r.source !== "logbook").length} added ` +
+    `(${canRows.filter((r) => r.mode === "opening").length} opening cancellations), ` +
     `${canRows.filter((r) => r.source === "logbook").length} logbook history rows added${lbSkipped ? ` (${lbSkipped} without quantity skipped)` : ""}.`);
 
   // ---- 4. Invoices ---------------------------------------------------------------------------------------------
@@ -596,6 +650,102 @@ async function main() {
   log(`5. Documents: ${docRows.length} added. MUD lines: ${mhRows.length} added. Logbook: ${lbRows} summary rows, ${lbRows ? LB!.findings.length : 0} findings. ` +
     `Settings: bank guarantee ${LB?.totals?.guarantee ?? "-"}, cancellation period ${settingsDoc?.periodDays ?? "365 (default)"}.`);
 
+  // ---- 5b. Invoices under CusDecs and the fish feed item map (export of 8 Dec 2026 onwards) ---------------------
+  // A cusdoc already in the app (same CusDec and year) is left as it is, so sub groups chosen in the app are kept.
+  const toKey = (id: unknown) => {
+    const k = keyOf.get(String(id ?? ""));
+    return k ? lineKey(k.cusdec_no, k.invoice_no, k.item_no) : null;
+  };
+  let cdRows: Record<string, unknown>[] = [];
+  let cdSkipped = 0;
+  let cdFiles = 0;
+  if (X.cusdocs.length) {
+    const have = await all<{ id: string; cusdec: string; year: number | null; legacy_id: string | null }>("tiep_cusdocs", (q) => q.eq("company_id", COMPANY)).catch(() => {
+      fail("tiep_cusdocs is missing: run supabase/migrations/0031_tiep_cusdocs_feedmap.sql first.");
+    });
+    const haveKey = new Set(have.map((d) => normCd(d.cusdec) + "|" + (d.year ?? "")));
+    const haveLeg = new Set(have.map((d) => d.legacy_id).filter(Boolean));
+    for (const d of X.cusdocs) {
+      const year = num(d.year) ?? (Number(String(d.invDate ?? "").slice(0, 4)) || null);
+      if (haveLeg.has(d._id) || haveKey.has(normCd(String(d.cusdec ?? "")) + "|" + (year ?? ""))) {
+        cdSkipped++;
+        continue;
+      }
+      const regKeys: string[] = [];
+      for (const id of d.regIds ?? []) {
+        const k = toKey(id);
+        if (k) regKeys.push(k);
+        else warn.push(`CusDec invoice ${d._id}: import line ${id} is not in the export, left out of its lines.`);
+      }
+      const lines = (d.lines ?? []).map((l: any) => {
+        const { regId, sg, ...rest } = l;
+        const o: Record<string, unknown> = { ...rest, qty: num(l.qty) ?? 0 };
+        const s = feedName(sg);
+        if (s) o.sg = s;
+        const rk = regId ? toKey(regId) : null;
+        if (rk) o.regKey = rk;
+        return o;
+      });
+      const files: Record<string, unknown>[] = [];
+      for (const f of d.files ?? []) {
+        const file = asset(f.id);
+        if (!file) {
+          warn.push(`CusDec invoice ${d._id}: file ${f.name} is not in assets/, left out.`);
+          continue;
+        }
+        const path = `${COMPANY}/tiep/cusdocs/${String(d.cusdec ?? "").replace(/\s+/g, "")}-${year ?? ""}/${String(f.name ?? "invoice.pdf").replace(/[^\w.\- ]+/g, "_")}`;
+        await upload(path, file);
+        cdFiles++;
+        files.push({ path, name: f.name, size: num(f.size), at: f.at ?? null, src: txt(f.src) });
+      }
+      cdRows.push({
+        company_id: COMPANY,
+        cusdec: String(d.cusdec ?? "").trim(),
+        year,
+        reg_keys: regKeys,
+        supplier: txt(d.supplier),
+        inv_no: txt(d.invNo),
+        inv_date: iso(d.invDate),
+        imp_ref: txt(d.impRef),
+        hs: txt(d.hs),
+        lines,
+        total_kg: num(d.totalKg),
+        total_unit: txt(d.totalUnit),
+        status: ["match", "check", "missing"].includes(d.status) ? d.status : null,
+        check: txt(d.check),
+        files,
+        src: txt(d.src),
+        added_from: txt(d.addedFrom),
+        legacy_id: d._id,
+      });
+    }
+    await insert("tiep_cusdocs", cdRows);
+  }
+  let fmRows: Record<string, unknown>[] = [];
+  if (X.feedmap.length) {
+    const have = await all<{ key: string }>("tiep_feedmap", (q) => q.eq("company_id", COMPANY)).catch(() => {
+      fail("tiep_feedmap is missing: run supabase/migrations/0031_tiep_cusdocs_feedmap.sql first.");
+    });
+    const haveKey = new Set(have.map((x) => x.key));
+    fmRows = X.feedmap
+      .filter((x) => !haveKey.has(x._id))
+      .map((x) => {
+        const s = feedName(x.sg) ?? "";
+        return {
+          company_id: COMPANY,
+          key: x._id,
+          item: String(x.item ?? ""),
+          supplier: String(x.supplier ?? ""),
+          sg: s === "Marine Fish Feed" || s === HNF ? s : "",
+          src: txt(x.src),
+        };
+      });
+    await insert("tiep_feedmap", fmRows, "id");
+  }
+  log(`5b. CusDec invoices: ${cdRows.length} added with ${cdFiles} files (${cdSkipped} already in the app, left as they are). ` +
+    `Fish feed item map: ${fmRows.length} added (${X.feedmap.length - fmRows.length} already there), ` +
+    `${fmRows.filter((r) => r.sg === "Marine Fish Feed").length} Marine Fish Feed, ${fmRows.filter((r) => r.sg === HNF).length} ${HNF}.`);
+
   // ---- 6. Reconciliation ---------------------------------------------------------------------------------------
   const asAt = new Date().toISOString().slice(0, 10);
   const period = Number(settingsDoc?.periodDays) || 365;
@@ -609,7 +759,17 @@ async function main() {
       pal_amount: num(i.pal), pal_code: txt(i.palc), sscl_amount: num(i.sscl), sscl_code: txt(i.ssclc), vat_type: txt(i.vatt), vat_code: txt(i.vatc), created_at: "",
     } as CustomsEntry;
   });
-  const srcExts = X.imports.map((i) => ({ ...keyOf.get(i._id)!, grp: i.grp, ftype: i.ftype ?? null, req: i.req ?? "Yes", pending: !!i.pending, duty_total: num(i.dutyTotal), legacy_id: i._id })) as unknown as ImportExt[];
+  const srcExts = X.imports.map((i) => ({
+    ...keyOf.get(i._id)!,
+    grp: i.grp,
+    ftype: feedName(i.ftype),
+    req: i.req ?? "Yes",
+    pending: !!i.pending,
+    duty_total: num(i.dutyTotal),
+    legacy_id: i._id,
+    line_id: txt(i.lineId),
+    ex_date: iso(i.exDate),
+  })) as unknown as ImportExt[];
   const srcCancels = [
     ...X.cancellations.filter((c) => keyOf.has(c.importId)).map((c) => ({ ...keyOf.get(c.importId)!, qty: Number(c.qty), status: c.status === "Planned" ? "Planned" : "Completed" })),
     ...lbAll.map((r) => ({ ...r, status: "Completed" })),

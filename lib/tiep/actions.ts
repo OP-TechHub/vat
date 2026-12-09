@@ -2,6 +2,7 @@
 import type { Db } from "../supabase/schema";
 import { BUCKET } from "../documents";
 import type { DocRef, InvoiceExt, Mud } from "./invoices";
+import type { Cusdoc, CusdocLine } from "./model";
 
 /** Update an invoice's TIEP fields, creating the row on first use. */
 export async function saveInvoiceExt(sb: Db, companyId: string, userId: string, invoiceId: string, patch: Partial<InvoiceExt>) {
@@ -35,7 +36,7 @@ export async function updateMud(sb: Db, userId: string, mudId: string, patch: Pa
 const ACCEPT = /^(application\/pdf|image\/(png|jpeg|webp|gif))$/;
 
 /** Upload a document (PDF or image) under <company>/tiep/<folder>/<owner>/. */
-export async function uploadTiepDoc(sb: Db, companyId: string, folder: "invoices" | "muds" | "documents", owner: string, kind: string, file: File): Promise<DocRef> {
+export async function uploadTiepDoc(sb: Db, companyId: string, folder: "invoices" | "muds" | "documents" | "cusdocs", owner: string, kind: string, file: File): Promise<DocRef> {
   const type = file.type && ACCEPT.test(file.type) ? file.type : /\.pdf$/i.test(file.name) ? "application/pdf" : /\.png$/i.test(file.name) ? "image/png" : /\.jpe?g$/i.test(file.name) ? "image/jpeg" : "";
   if (!type) throw new Error("Attach a PDF or an image (PNG / JPG).");
   const safe = file.name.replace(/[^\w.\- ]+/g, "_");
@@ -55,4 +56,57 @@ export async function openTiepDoc(sb: Db, path: string) {
   }
   if (w) w.location.href = data.signedUrl;
   else window.location.href = data.signedUrl;
+}
+
+/** Save the invoice lines of a cusdoc (e.g. a sub group chosen for one line). RLS: Import Register edit. */
+export async function saveCusdocLines(sb: Db, userId: string, docId: string, lines: CusdocLine[]) {
+  const { error } = await sb
+    .from("tiep_cusdocs")
+    .update({ lines, updated_at: new Date().toISOString(), updated_by: userId })
+    .eq("id", docId);
+  if (error) throw new Error(error.message);
+}
+
+/**
+ * Attach invoice files under a CusDec: append them to its cusdoc (adding the import lines to it), or create the
+ * cusdoc for the CusDec and year.
+ */
+export async function attachCusdocFiles(
+  sb: Db,
+  companyId: string,
+  userId: string,
+  existing: Cusdoc | null,
+  head: { cusdec: string; year: number | null; regKeys: string[]; supplier?: string; hs?: string },
+  files: DocRef[],
+) {
+  const add = files.map((f) => ({ path: f.path, name: f.name, size: f.size, at: f.at, src: "upload" }));
+  const now = new Date().toISOString();
+  if (existing) {
+    const { error } = await sb
+      .from("tiep_cusdocs")
+      .update({
+        files: [...(existing.files ?? []), ...add],
+        reg_keys: [...new Set([...(existing.reg_keys ?? []), ...head.regKeys])],
+        updated_at: now,
+        updated_by: userId,
+      })
+      .eq("id", existing.id);
+    if (error) throw new Error(error.message);
+    return;
+  }
+  const { error } = await sb.from("tiep_cusdocs").insert({
+    company_id: companyId,
+    cusdec: head.cusdec,
+    year: head.year,
+    reg_keys: head.regKeys,
+    supplier: head.supplier || null,
+    hs: head.hs || null,
+    lines: [],
+    files: add,
+    status: "missing",
+    src: "upload",
+    added_from: "Import Register",
+    created_by: userId,
+  });
+  if (error) throw new Error(error.message);
 }

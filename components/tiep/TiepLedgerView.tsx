@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useApp } from "../AppShell";
 import { useTiep } from "./TiepProvider";
 import { Modal, PostingChip, n0, n2 } from "./ui";
-import { allocLiab, downloadCsv, fdate, lineKey, r4, toCsv, type Cancellation } from "@/lib/tiep/model";
+import { allocLiab, downloadCsv, fdate, r4, toCsv, type Cancellation } from "@/lib/tiep/model";
 
 /** Members' emails by user id, for "Posted by". */
 function usePeople() {
@@ -27,7 +27,7 @@ const typeLabel = (c: Cancellation) => (c.source === "logbook" ? "Logbook" : c.t
 const canEntry = (c: Cancellation) => (c.type === "local" ? c.cancel_cusdec : c.exp_cusdec) ?? "";
 
 export default function TiepLedgerView() {
-  const { cancels, lines, batches, perm, loading } = useTiep();
+  const { cancels, batches, perm, loading, canRows } = useTiep();
   const people = usePeople();
   const [q, setQ] = useState("");
   const [ty, setTy] = useState("");
@@ -35,7 +35,9 @@ export default function TiepLedgerView() {
   const [upd, setUpd] = useState<string | null>(null);
   const [rev, setRev] = useState<Cancellation | null>(null);
 
-  const lineOf = useMemo(() => new Map(lines.map((r) => [r.key, r])), [lines]);
+  /** Line label(s) of a posting (a posting on a split fish feed line may be on both parts), and its liability. */
+  const lineTxt = (c: Cancellation) => canRows(c).map((x) => x.r.label).join(", ");
+  const liab = (c: Cancellation) => c.duty ?? canRows(c).reduce((a, x) => a + allocLiab(x.r, x.q), 0);
   const batchOf = useMemo(() => new Map(batches.map((b) => [b.id, b])), [batches]);
 
   const rows = useMemo(() => {
@@ -45,8 +47,7 @@ export default function TiepLedgerView() {
         if (ty === "logbook" ? c.source !== "logbook" : ty && (c.source === "logbook" || c.type !== ty)) return false;
         if (st && c.status !== st) return false;
         if (!s) return true;
-        const r = lineOf.get(lineKey(c.cusdec_no, c.invoice_no, c.item_no));
-        return [c.ref, c.exp_inv, c.exp_cusdec, c.cancel_cusdec, c.product, c.grp, c.cusdec_no, r?.id, c.batch_id && batchOf.get(c.batch_id)?.name]
+        return [c.ref, c.exp_inv, c.exp_cusdec, c.cancel_cusdec, c.product, c.grp, c.cusdec_no, lineTxt(c), c.batch_id && batchOf.get(c.batch_id)?.name]
           .join(" ")
           .toLowerCase()
           .includes(s);
@@ -57,7 +58,8 @@ export default function TiepLedgerView() {
           b.ref.localeCompare(a.ref) ||
           a.seq - b.seq,
       );
-  }, [cancels, q, ty, st, lineOf, batchOf]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cancels, q, ty, st, canRows, batchOf]);
 
   const refs = new Set(rows.map((c) => c.ref));
 
@@ -67,10 +69,9 @@ export default function TiepLedgerView() {
         "Qty", "UOM", "Liability (LKR)", "Posted by", "Remarks"],
     ];
     for (const c of rows) {
-      const r = lineOf.get(lineKey(c.cusdec_no, c.invoice_no, c.item_no));
       out.push([c.ref, typeLabel(c), c.status, c.type === "local" ? c.cancel_date ?? c.posting_date : c.posting_date,
-        c.type === "local" ? (c.batch_id ? batchOf.get(c.batch_id)?.name : c.product) ?? "" : c.exp_inv, canEntry(c), r?.id ?? "",
-        c.cusdec_no, c.item ?? c.grp, r4(c.qty), c.uom, Math.round(c.duty ?? allocLiab(r, c.qty)),
+        c.type === "local" ? (c.batch_id ? batchOf.get(c.batch_id)?.name : c.product) ?? "" : c.exp_inv, canEntry(c), lineTxt(c),
+        c.cusdec_no, c.item ?? c.grp, r4(c.qty), c.uom, Math.round(liab(c)),
         c.posted_by ? people.get(c.posted_by) ?? "" : c.source === "logbook" ? "TIEP logbook" : "", c.remarks]);
     }
     downloadCsv(`TIEP_Cancellation_Ledger_${new Date().toISOString().slice(0, 10)}.csv`, toCsv(out));
@@ -144,7 +145,7 @@ export default function TiepLedgerView() {
               </tr>
             ) : (
               rows.map((c) => {
-                const r = lineOf.get(lineKey(c.cusdec_no, c.invoice_no, c.item_no));
+                const r = canRows(c)[0]?.r;
                 const local = c.type === "local";
                 const before = !local && c.posting_date && r?.date && c.posting_date < r.date;
                 return (
@@ -164,7 +165,7 @@ export default function TiepLedgerView() {
                       )}
                     </td>
                     <td>{canEntry(c) || <span className="chip chip-open">To be raised</span>}</td>
-                    <td className="font-mono">{r?.id ?? <span className="chip chip-bad">Not in register</span>}</td>
+                    <td className="font-mono">{r ? lineTxt(c) : <span className="chip chip-bad">Not in register</span>}</td>
                     <td>
                       {c.cusdec_no}
                       {r?.date ? " · " + fdate(r.date) : ""}
@@ -172,7 +173,7 @@ export default function TiepLedgerView() {
                     <td className="whitespace-normal min-w-[200px]">{c.item || c.grp}</td>
                     <td className="num">{n2(c.qty)}</td>
                     <td>{c.uom}</td>
-                    <td className="num">{n0(c.duty ?? allocLiab(r, c.qty))}</td>
+                    <td className="num">{n0(liab(c))}</td>
                     <td>{c.posted_by ? people.get(c.posted_by) ?? "A member" : c.source === "logbook" ? "TIEP logbook" : ""}</td>
                     <td className="whitespace-normal min-w-[160px]">{c.remarks}</td>
                     {canAct && (

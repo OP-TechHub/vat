@@ -105,7 +105,7 @@ export default function TiepPostView() {
         ? { batch_id: b?.id ?? "", cancel_cusdec: f.cancelCd, product: "Local sales" + (b ? " – " + b.name : "") }
         : { exp_inv: f.inv, exp_cusdec: f.cd, product: f.prod }),
     };
-    const allocs = preview.alloc.map((a) => ({ cusdec_no: a.line.cusdec, invoice_no: a.line.inv, item_no: a.line.item, qty: a.take }));
+    const allocs = preview.alloc.map((a) => ({ cusdec_no: a.line.cusdec, invoice_no: a.line.inv, item_no: a.line.item, qty: a.take, item: a.line.desc }));
     const { data, error } = await supabase.rpc("tiep_post_cancellation", { p_company: company.id, p_head: head, p_allocs: allocs });
     setBusy(false);
     if (error) {
@@ -218,7 +218,7 @@ export default function TiepPostView() {
                 <option value="">{open.length ? "Choose a line" : "No open lines"}</option>
                 {open.map((r) => (
                   <option key={r.key} value={r.key}>
-                    {r.id} · {r.cusdec} · {fdate(r.date)} · bal {nf2.format(r.bal ?? 0)}
+                    {r.label} · {r.cusdec} · {fdate(r.date)} · bal {nf2.format(r.bal ?? 0)}
                   </option>
                 ))}
               </select>
@@ -264,7 +264,7 @@ export default function TiepPostView() {
                 {preview.alloc.length ? (
                   preview.alloc.map((a) => (
                     <tr key={a.line.key}>
-                      <td className="font-mono">{a.line.id}</td>
+                      <td className="font-mono">{a.line.label}</td>
                       <td>{a.line.cusdec}</td>
                       <td>{fdate(a.line.date)}</td>
                       <td className="whitespace-normal min-w-[220px]">{a.line.desc}</td>

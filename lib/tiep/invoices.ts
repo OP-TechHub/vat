@@ -6,8 +6,15 @@
 import type { SalesInvoice, SalesLine } from "../sales";
 import {
   allocLiab,
+  fk,
+  hsD,
+  mudLbl,
   normP,
+  pkHsOrder,
+  pkLabel,
+  pkRates,
   prodOf,
+  sameLbl,
   stdFor,
   stdMud,
   skuTarget,
@@ -365,16 +372,25 @@ export interface Claim {
   grp: string;
   kind: string;
   kw: string;
-  basis: "fish" | "boxes";
+  basis: "fish" | "boxes" | "packing";
   per1000: number;
   exact: number;
   req: number;
 }
 
+/** The entry of a list held per claim label (saved claims, kept allocation), matched by normalised label. */
+export function byLabel<T extends { label: string }>(list: T[] | null | undefined, label: string): T | undefined {
+  return list?.find((x) => x.label === label) ?? list?.find((x) => sameLbl(x.label, label));
+}
+
 const roundQ = (x: number) => (x > 0 ? Math.max(1, Math.round(x)) : 0);
 
-/** Table 1 (sales → whole fish → raw material) and the claims of the MUD form. */
-export function mudCompute(calc: CalcInvoice, st: Standard | null, plBoxes = 0) {
+/**
+ * Table 1 (sales → whole fish → raw material) and the claims of the MUD form. With Annexure P01 packing on the
+ * standard (of the invoice, or of a line), one claim per packing HS code (pieces per kg of product × kg sold), and
+ * no boxes-based line. `standards` resolves the standard of each sales line.
+ */
+export function mudCompute(calc: CalcInvoice, st: Standard | null, plBoxes = 0, standards: Standard[] = []) {
   const fcr = num(st?.fcr) || 2;
   const ok = calc.lines.filter((l) => l.status === "OK");
   const g = new Map<string, Row1>();
@@ -387,21 +403,51 @@ export function mudCompute(calc: CalcInvoice, st: Standard | null, plBoxes = 0) 
   const rows1 = [...g.values()].map((r) => ({ ...r, rm: r.whole * fcr }));
   const whole = rows1.reduce((a, r) => a + r.whole, 0);
   const boxes = calc.lines.reduce((a, l) => a + l.boxes, 0) || num(plBoxes);
-  const claims: Claim[] = stdMud(st).map((c) => {
-    const exact = c.basis === "boxes" ? boxes : (whole * num(c.per1000)) / 1000;
-    return {
-      label: c.label,
-      hs: c.hs,
-      uom: c.uom,
-      grp: c.grp,
-      kind: c.kind || "",
-      kw: c.kw || "",
-      basis: c.basis === "boxes" ? "boxes" : "fish",
-      per1000: num(c.per1000),
-      exact,
-      req: c.basis === "boxes" ? Math.round(exact) : roundQ(exact),
-    };
-  });
+  const stOf = (id: string) => standards.find((x) => x.id === id) ?? st;
+  const hasPk = ok.some((l) => pkRates(stOf(l.std))) || !!pkRates(st);
+  const claims: Claim[] = stdMud(st)
+    .filter((c) => !(hasPk && c.basis === "boxes"))
+    .map((c) => {
+      const exact = c.basis === "boxes" ? boxes : (whole * num(c.per1000)) / 1000;
+      return {
+        label: mudLbl(c.label),
+        hs: c.hs,
+        uom: c.uom,
+        grp: c.grp,
+        kind: fk(c.kind) || "",
+        kw: c.kw || "",
+        basis: c.basis === "boxes" ? "boxes" : "fish",
+        per1000: num(c.per1000),
+        exact,
+        req: c.basis === "boxes" ? Math.round(exact) : roundQ(exact),
+      };
+    });
+  const pk = new Map<string, { hs: string; exact: number }>();
+  let pkKg = 0;
+  for (const l of ok) {
+    const rr = pkRates(stOf(l.std))?.rates[normP(l.tiep)];
+    if (!rr) continue;
+    pkKg += l.qty;
+    for (const h in rr) {
+      if (!(rr[h] > 0)) continue;
+      const e = pk.get(hsD(h)) ?? { hs: h, exact: 0 };
+      e.exact += l.qty * rr[h];
+      pk.set(hsD(h), e);
+    }
+  }
+  for (const e of [...pk.values()].sort((a, b) => pkHsOrder(a.hs) - pkHsOrder(b.hs)))
+    claims.push({
+      label: pkLabel(e.hs),
+      hs: e.hs,
+      uom: "Nos",
+      grp: "Packaging",
+      kind: "",
+      kw: "",
+      basis: "packing",
+      per1000: pkKg > 0 ? (e.exact / pkKg) * 1000 : 0,
+      exact: e.exact,
+      req: roundQ(e.exact),
+    });
   return { st, fcr, rows1, whole, qty: ok.reduce((a, l) => a + l.qty, 0), boxes, claims };
 }
 export type MudCalc = ReturnType<typeof mudCompute>;
@@ -416,6 +462,8 @@ export interface Candidate {
   /** Free balance for this MUD: the line's balance plus what this MUD itself reserves. */
   avail: number;
   late: boolean;
+  /** Of the claim's sub group (fish feed); lines of another sub group are listed only when already chosen. */
+  kindOk: boolean;
 }
 
 /**
@@ -426,13 +474,27 @@ export interface Candidate {
 export function mudCands(c: Claim, lines: TiepLine[], own: Map<string, number>, invDate: string | null) {
   const cu = UOMN(c.uom);
   const uomOk = (r: TiepLine) => !(c.grp === "Fish Feed" && (cu === "KGM" || cu === "LTR")) || UOMN(r.uom) === cu;
+  // Packing claims (Annexure P01) take any open line of their HS code not held in kg, zero liability included.
+  const byHs = c.basis === "packing";
+  const kind = fk(c.kind);
   const all: Candidate[] = lines
-    .filter((r) => r.req === "Yes" && !r.pending && r.dsus > 0 && r.grp === c.grp && uomOk(r))
-    .map((r) => ({ line: r, avail: Math.max(0, num(r.bal)) + (own.get(r.key) ?? 0), late: !!(invDate && r.date && r.date > invDate) }));
-  const match = (x: Candidate) => (!c.kind || prodOf(x.line.grp, x.line.ftype, x.line.desc) === c.kind) && (!c.kw || normP(x.line.desc).includes(normP(c.kw)));
-  let fifo = all.filter((x) => !x.late && match(x) && x.avail > 0);
-  if (!fifo.length && c.kind === "Hatchery Feed")
-    fifo = all.filter((x) => !x.late && x.avail > 0 && !/MARINE/i.test(x.line.desc) && (!c.kw || normP(x.line.desc).includes(normP(c.kw))));
+    .filter(
+      (r) =>
+        r.req === "Yes" &&
+        !r.pending &&
+        (byHs
+          ? r.dsus >= 0 && !/^(KGM|KGS?|KILO)/i.test(r.uom) && hsD(r.hs) === hsD(c.hs)
+          : r.dsus > 0 && r.grp === c.grp && uomOk(r)),
+    )
+    .map((r) => ({
+      line: r,
+      avail: Math.max(0, num(r.bal)) + (own.get(r.key) ?? 0),
+      late: !!(invDate && r.date && r.date > invDate),
+      // Feed claims follow the sub group strictly (split-aware: a split part carries its own sub group).
+      kindOk: byHs || !kind || (r.prod || prodOf(r.grp, r.ftype, r.desc)) === kind,
+    }));
+  const match = (x: Candidate) => x.kindOk && (byHs || !c.kw || normP(x.line.desc).includes(normP(c.kw)));
+  const fifo = all.filter((x) => !x.late && match(x) && x.avail > 0);
   const byDate = (a: Candidate, b: Candidate) => (a.line.dn || 0) - (b.line.dn || 0);
   return { all: all.sort(byDate), fifo: fifo.sort(byDate) };
 }
@@ -516,10 +578,10 @@ export function computeProposals(subjects: Subject[], standards: Standard[], lin
   const short = new Map<string, { label: string; uom: string; short: number }[]>();
   for (const s of sorted) {
     if (!s.calc.lines.some((l) => l.status === "OK")) continue;
-    const M = mudCompute(s.calc, s.calc.std ?? stdFor(standards, s.date), s.plBoxes);
+    const M = mudCompute(s.calc, s.calc.std ?? stdFor(standards, s.date), s.plBoxes, standards);
     usedBefore.set(s.id, new Map(used));
     for (const c of M.claims) {
-      const kept = s.propAlloc?.find((x) => x.label === c.label);
+      const kept = byLabel(s.propAlloc, c.label);
       let al: AllocRow[];
       if (kept) {
         al = kept.alloc.filter((a) => a.key && num(a.qty) > 0 && lineOf.has(a.key));

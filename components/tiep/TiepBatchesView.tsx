@@ -35,13 +35,15 @@ const nameNo = (b: Batch) => parseInt(String(b.name).replace(/\D/g, "")) || 0;
 const canKey = (c: Cancellation) => (c.type === "local" ? c.cancel_cusdec : c.exp_cusdec) ?? "";
 
 export default function TiepBatchesView() {
-  const { batches, cancels, lines, lineOf, perm, loading } = useTiep();
+  const { batches, cancels, lines, lineOf, perm, loading, canRows, splitKeys } = useTiep();
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [edit, setEdit] = useState<BatchRow | "new" | null>(null);
 
   const bs = useMemo(() => [...(batches as BatchRow[])].sort((a, b) => nameNo(a) - nameNo(b)), [batches]);
   const lineIdOf = useMemo(() => new Map(lines.map((r) => [r.id, r])), [lines]);
   const keyOf = (c: Cancellation) => lineKey(c.cusdec_no, c.invoice_no, c.item_no);
+  /** Line label(s) of a posting: a posting on a split fish feed line may be on both parts. */
+  const lineTxt = (c: Cancellation) => canRows(c).map((x) => x.r.label).join(", ");
   const linesOf = useMemo(() => {
     const m = new Map<string, Cancellation[]>();
     for (const c of cancels) {
@@ -51,10 +53,10 @@ export default function TiepBatchesView() {
       m.set(c.ref, l);
     }
     for (const l of m.values())
-      l.sort((a, b) => String(lineOf.get(keyOf(a))?.id ?? keyOf(a)).localeCompare(String(lineOf.get(keyOf(b))?.id ?? keyOf(b))));
+      l.sort((a, b) => (lineTxt(a) || keyOf(a)).localeCompare(lineTxt(b) || keyOf(b)));
     return m;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cancels, lineOf]);
+  }, [cancels, canRows]);
   // "Entry 1", "Entry 2"… for postings whose customs entry is not raised yet, oldest first.
   const entLab = useMemo(() => {
     const refs = new Map<string, string>();
@@ -72,7 +74,12 @@ export default function TiepBatchesView() {
   const dpOf = (b: BatchRow) => (Array.isArray(b.duty_paid_lines) ? b.duty_paid_lines : []);
   /** Register line of a duty-paid line, by its key or its IMP id. */
   const dpLine = (x: DutyPaidLine) =>
-    x.cusdec_no ? lineOf.get(lineKey(x.cusdec_no, x.invoice_no, x.item_no)) : lineIdOf.get(x.importId ?? x.import_id ?? "");
+    x.cusdec_no
+      ? (() => {
+          const k = lineKey(x.cusdec_no, x.invoice_no, x.item_no);
+          return lineOf.get(k) ?? lineOf.get(splitKeys.get(k)?.[0] ?? "");
+        })()
+      : lineIdOf.get(x.importId ?? x.import_id ?? "");
 
   let tSold = 0,
     tDuty = 0,
@@ -236,7 +243,7 @@ export default function TiepBatchesView() {
                           </tr>
                         )}
                         {ls.map((c) => {
-                          const r = lineOf.get(keyOf(c));
+                          const r = canRows(c)[0]?.r;
                           return (
                             <tr key={c.id} className="sub">
                               <td className="whitespace-normal min-w-[180px]">{c.item || c.grp}</td>
@@ -253,14 +260,14 @@ export default function TiepBatchesView() {
                               <td className="num">{c.uom}</td>
                               <td className="num">{n0(num(c.duty))}</td>
                               <td>{c.value_usd ? nf2.format(num(c.value_usd)) : "–"}</td>
-                              <td className="font-mono">{r?.id ?? <span className="chip chip-bad">Not in register</span>}</td>
+                              <td className="font-mono">{r ? lineTxt(c) : <span className="chip chip-bad">Not in register</span>}</td>
                               <td></td>
                             </tr>
                           );
                         })}
                         {dp.map((x, i) => {
                           const r = dpLine(x);
-                          const id = r?.id ?? x.importId ?? x.import_id;
+                          const id = r?.label ?? x.importId ?? x.import_id;
                           return (
                             <tr key={"dp" + i} className="sub">
                               <td className="whitespace-normal min-w-[180px]">{x.item}</td>

@@ -2,7 +2,7 @@ import type { Db } from "../supabase/schema";
 import { fetchAll, loadCustomsEntries } from "../data";
 import type { CustomsEntry } from "../types";
 import type { SalesInvoice, SalesLine } from "../sales";
-import type { Batch, Cancellation, ImportExt, SkuItem, Standard, TiepSettings } from "./model";
+import type { Batch, Cancellation, Cusdoc, FeedMap, ImportExt, SkuItem, Standard, TiepSettings } from "./model";
 import type { InvoiceExt, Mud, MudConfig } from "./invoices";
 
 export interface TiepDocument {
@@ -79,6 +79,10 @@ export interface TiepData {
   mudhist: MudHist[];
   logbook: LogbookSummary[];
   findings: LogbookFinding[];
+  /** Supplier invoices under each CusDec (migration 0031). */
+  cusdocs: Cusdoc[];
+  /** Fish feed item -> sub group (migration 0031). */
+  feedmap: FeedMap[];
 }
 
 export const EMPTY_TIEP: TiepData = {
@@ -97,6 +101,8 @@ export const EMPTY_TIEP: TiepData = {
   mudhist: [],
   logbook: [],
   findings: [],
+  cusdocs: [],
+  feedmap: [],
 };
 
 const all = <T>(sb: Db, table: string, companyId: string, order: string, select = "*") =>
@@ -117,7 +123,7 @@ const later = <T>(p: Promise<T[]>): Promise<T[]> =>
 
 /** Everything the TIEP module works from, for one company. */
 export async function loadTiep(sb: Db, companyId: string): Promise<TiepData> {
-  const [entries, exts, cancels, batches, standards, skus, settings, salesInvoices, salesLines, invExts, muds, documents, mudhist, logbook, findings] =
+  const [entries, exts, cancels, batches, standards, skus, settings, salesInvoices, salesLines, invExts, muds, documents, mudhist, logbook, findings, cusdocs, feedmap] =
     await Promise.all([
       loadCustomsEntries(sb, "import", companyId),
       all<ImportExt>(sb, "tiep_import_ext", companyId, "id"),
@@ -142,11 +148,13 @@ export async function loadTiep(sb: Db, companyId: string): Promise<TiepData> {
       later(all<MudHist>(sb, "tiep_mudhist", companyId, "id")),
       later(all<LogbookSummary>(sb, "tiep_logbook_summary", companyId, "id")),
       later(all<LogbookFinding>(sb, "tiep_logbook_findings", companyId, "id")),
+      later(all<Cusdoc>(sb, "tiep_cusdocs", companyId, "id")),
+      later(all<FeedMap>(sb, "tiep_feedmap", companyId, "id")),
     ]);
   if (settings.error) throw new Error(settings.error.message);
   return {
     entries,
-    exts,
+    exts: exts.map((x) => ({ ...x, list_bal_qty: x.list_bal_qty == null ? null : Number(x.list_bal_qty), list_liability: x.list_liability == null ? null : Number(x.list_liability) })),
     // numeric columns can arrive as strings; quantities are summed, so make them numbers.
     cancels: cancels.map((c) => ({ ...c, qty: Number(c.qty) })),
     batches,
@@ -157,6 +165,11 @@ export async function loadTiep(sb: Db, companyId: string): Promise<TiepData> {
       yields: s.yields ?? [],
       materials: s.materials ?? [],
       mud: s.mud ?? [],
+      packing: (s.packing ?? []).map((p) => ({
+        ...p,
+        outputKg: Number(p.outputKg) || 0,
+        items: (p.items ?? []).map((i) => ({ ...i, annualQty: Number(i.annualQty) || 0 })),
+      })),
     })),
     skus: skus.map((x) => ({ ...x, alt: x.alt ?? {} })),
     settings: (settings.data as TiepSettingsFull | null) ?? null,
@@ -168,5 +181,13 @@ export async function loadTiep(sb: Db, companyId: string): Promise<TiepData> {
     mudhist,
     logbook: logbook.map((l) => ({ ...l, import_keys: l.import_keys ?? [] })),
     findings: findings.map((f) => ({ ...f, items: f.items ?? [] })),
+    cusdocs: cusdocs.map((d) => ({
+      ...d,
+      reg_keys: d.reg_keys ?? [],
+      lines: (d.lines ?? []).map((l) => ({ ...l, qty: Number(l.qty) || 0 })),
+      files: d.files ?? [],
+      total_kg: d.total_kg == null ? null : Number(d.total_kg),
+    })),
+    feedmap,
   };
 }
