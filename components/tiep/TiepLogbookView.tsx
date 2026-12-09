@@ -30,7 +30,7 @@ interface Row {
 
 /** Register vs TIEP logbook, entry by entry, with the logbook's totals and findings. */
 export default function TiepLogbookView() {
-  const { lines, lineOf, logbook, findings, settings, loading } = useTiep();
+  const { lines, lineOf, splitKeys, logbook, findings, settings, loading } = useTiep();
   const [only, setOnly] = useState(true);
   const [q, setQ] = useState("");
 
@@ -45,8 +45,12 @@ export default function TiepLogbookView() {
   const rows = useMemo<Row[]>(
     () =>
       logbook.map((e) => {
+        // A split fish feed line counts with both its parts.
         const ls = e.import_keys
-          .map((k) => lineOf.get(lineKey(k.cusdec_no, k.invoice_no, k.item_no)))
+          .flatMap((k) => {
+            const key = lineKey(k.cusdec_no, k.invoice_no, k.item_no);
+            return (splitKeys.get(key) ?? [key]).map((x) => lineOf.get(x));
+          })
           .filter((r): r is TiepLine => !!r);
         const rq = ls.reduce((a, r) => a + r.qty, 0);
         const rc = ls.reduce((a, r) => a + r.cqty, 0);
@@ -64,7 +68,7 @@ export default function TiepLogbookView() {
         }
         return { e, ls, rq, rc, rp, rl, rd, issues };
       }),
-    [logbook, lineOf],
+    [logbook, lineOf, splitKeys],
   );
 
   const diffN = rows.filter((x) => x.issues.length).length;
@@ -80,7 +84,7 @@ export default function TiepLogbookView() {
     ];
     for (const x of shown) {
       const e = x.e;
-      out.push([cdLabel(String(e.cd)), e.cd_date, e.reg, x.ls.map((r) => r.id).join(" "), num(e.qty), x.ls.length ? r4(x.rq) : null,
+      out.push([cdLabel(String(e.cd)), e.cd_date, e.reg, x.ls.map((r) => r.label).join(" "), num(e.qty), x.ls.length ? r4(x.rq) : null,
         num(e.used), x.ls.length ? r4(x.rc) : null, x.ls.length ? r4(x.rp) : null, num(e.bal), x.ls.length ? r4(x.rl) : null,
         Math.round(num(e.liab)), x.ls.length ? Math.round(x.rd) : null, x.issues.length ? x.issues.join("; ") : "Agrees", e.note]);
     }
@@ -182,7 +186,7 @@ export default function TiepLogbookView() {
                   const has = x.ls.length > 0;
                   return (
                     <tr key={e.id}>
-                      <td title={has ? "Import line " + x.ls.map((r) => r.id).join(", ") : undefined}>{cdLabel(String(e.cd))}</td>
+                      <td title={has ? "Import line " + x.ls.map((r) => r.label).join(", ") : undefined}>{cdLabel(String(e.cd))}</td>
                       <td>{fdate(e.cd_date)}</td>
                       <td>{e.reg}</td>
                       <td className="num">{n2(num(e.qty))}</td>

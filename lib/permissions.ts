@@ -44,7 +44,9 @@ export type TabKey =
   | "tiep_settings_confirm"
   | "tiep_settings_mapmud"
   | "tiep_settings_general"
-  | "tiep_settings_documents";
+  | "tiep_settings_documents"
+  // migration 0031
+  | "tiep_settings_feedmap";
 
 export type Action = "upload" | "edit" | "delete";
 
@@ -151,6 +153,7 @@ export const TABS: TabDef[] = [
   { key: "tiep_local", module: "tiep", href: "/tiep/local", label: "Local Sales Register", actions: ["upload", "edit", "delete"] },
   { key: "tiep_ledger", module: "tiep", href: "/tiep/ledger", label: "Cancellation Ledger", actions: ["edit", "delete"] },
   { key: "tiep_settings_standards", module: "tiep", group: "tiep_settings", href: "/tiep/settings/standards", label: "Conversion standards", actions: ["edit", "delete"] },
+  { key: "tiep_settings_feedmap", module: "tiep", group: "tiep_settings", href: "/tiep/settings/feed-mapping", label: "Fish feed item mapping", actions: ["edit"] },
   { key: "tiep_settings_items", module: "tiep", group: "tiep_settings", href: "/tiep/settings/items", label: "System items & mapping", actions: ["edit", "delete"] },
   { key: "tiep_settings_tiep_items", module: "tiep", group: "tiep_settings", href: "/tiep/settings/tiep-items", label: "TIEP items", actions: ["edit", "delete"] },
   { key: "tiep_settings_confirm", module: "tiep", group: "tiep_settings", href: "/tiep/settings/confirm-mapping", label: "Confirm export mapping", actions: ["edit"] },

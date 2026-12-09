@@ -3,7 +3,16 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useApp } from "../AppShell";
 import { EMPTY_TIEP, loadTiep, type TiepData } from "@/lib/tiep/data";
-import { buildLines, orphans, todayISO, type TiepLine } from "@/lib/tiep/model";
+import {
+  buildRegister,
+  canRows as canRowsOf,
+  orphans,
+  todayISO,
+  type Cancellation,
+  type CancelAlloc,
+  type CusdocIndex,
+  type TiepLine,
+} from "@/lib/tiep/model";
 import {
   MUD_DEFAULTS,
   buildInvoiceViews,
@@ -19,6 +28,14 @@ export interface TiepState extends TiepData {
   /** Import lines, with Pending confirmation (FIFO proposals) included. */
   lines: TiepLine[];
   lineOf: Map<string, TiepLine>;
+  /** Where each posting on a split fish feed line went (cancellation id -> part keys and quantities). */
+  calloc: CancelAlloc;
+  /** Line key -> keys of its parts, for split fish feed lines. */
+  splitKeys: Map<string, string[]>;
+  /** Cusdocs by import line and CusDec, and the fish feed item map. */
+  cdIndex: CusdocIndex;
+  /** The line(s) a posting is on (a posting on a split line may be on both parts), with the quantity on each. */
+  canRows: (c: Pick<Cancellation, "id" | "cusdec_no" | "invoice_no" | "item_no" | "qty">) => { r: TiepLine; q: number; f: number }[];
   invoices: TiepInvoice[];
   groups: TiepGroup[];
   proposals: ReturnType<typeof computeProposals>;
@@ -46,6 +63,8 @@ export interface TiepState extends TiepData {
     mapmud: Perm;
     general: Perm;
     documents: Perm;
+    /** Settings › Fish feed item mapping. */
+    feedmap: Perm;
     exports: Perm;
     local: Perm;
   };
@@ -102,10 +121,11 @@ export default function TiepProvider({ children }: { children: ReactNode }) {
   const mudConfig = useMemo(() => ({ ...MUD_DEFAULTS, ...(data.settings?.mud_config ?? {}) }), [data.settings]);
   // Balances first, then the FIFO proposals of the invoices waiting for a MUD, then the lines with those
   // proposals shown as Pending confirmation (not deducted from the balance).
-  const lines0 = useMemo(
-    () => buildLines(data.entries, data.exts, data.cancels, { periodDays, asAt }),
-    [data.entries, data.exts, data.cancels, periodDays, asAt],
+  const reg0 = useMemo(
+    () => buildRegister(data.entries, data.exts, data.cancels, { periodDays, asAt, cusdocs: data.cusdocs, feedmap: data.feedmap }),
+    [data.entries, data.exts, data.cancels, data.cusdocs, data.feedmap, periodDays, asAt],
   );
+  const lines0 = reg0.lines;
   const { invoices, groups } = useMemo(
     () => buildInvoiceViews(data, { standards: data.standards, skus: data.skus, productMap }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -115,20 +135,35 @@ export default function TiepProvider({ children }: { children: ReactNode }) {
     () => computeProposals(queueSubjects(invoices, groups), data.standards, lines0),
     [invoices, groups, data.standards, lines0],
   );
-  const lines = useMemo(
+  const reg = useMemo(
     () =>
       proposals.xqty.size
-        ? buildLines(data.entries, data.exts, data.cancels, { periodDays, asAt, xqty: proposals.xqty })
-        : lines0,
-    [lines0, proposals, data.entries, data.exts, data.cancels, periodDays, asAt],
+        ? buildRegister(data.entries, data.exts, data.cancels, {
+            periodDays,
+            asAt,
+            xqty: proposals.xqty,
+            cusdocs: data.cusdocs,
+            feedmap: data.feedmap,
+          })
+        : reg0,
+    [reg0, proposals, data.entries, data.exts, data.cancels, data.cusdocs, data.feedmap, periodDays, asAt],
   );
+  const lines = reg.lines;
   const lineOf = useMemo(() => new Map(lines.map((r) => [r.key, r])), [lines]);
+  const canRows = useCallback(
+    (c: Pick<Cancellation, "id" | "cusdec_no" | "invoice_no" | "item_no" | "qty">) => canRowsOf(c, lineOf, reg.calloc, reg.splitKeys),
+    [lineOf, reg],
+  );
   const orph = useMemo(() => orphans(data.entries, data.exts, data.cancels), [data.entries, data.exts, data.cancels]);
 
   const state: TiepState = {
     ...data,
     lines,
     lineOf,
+    calloc: reg.calloc,
+    splitKeys: reg.splitKeys,
+    cdIndex: reg.cusdocs,
+    canRows,
     invoices,
     groups,
     proposals,
@@ -154,6 +189,7 @@ export default function TiepProvider({ children }: { children: ReactNode }) {
       mapmud: perm("tiep_settings_mapmud"),
       general: perm("tiep_settings_general"),
       documents: perm("tiep_settings_documents"),
+      feedmap: perm("tiep_settings_feedmap"),
       exports: perm("tiep_exports"),
       local: perm("tiep_local"),
     },

@@ -18,6 +18,8 @@ const fq = (x: number) => fx(x, Math.abs(x % 1) > 1e-9 ? 2 : 0);
 export function claimRatio(c: Pick<Claim, "basis" | "per1000" | "uom">, fcr: number): string {
   if (c.basis === "boxes") return "1:1";
   const p = c.per1000;
+  // Packing (Annexure P01): pieces per kg of exported product.
+  if (c.basis === "packing") return p > 0 ? `${(p / 1000).toFixed(4)} / kg product` : "–";
   if (!(p > 0)) return "–";
   if (fcr > 0 && Math.abs(p - fcr * 1000) < 1e-6) return "as above";
   const u = /^l(tr|itre)?$/i.test(c.uom.trim()) ? "L" : c.uom.trim().toLowerCase();

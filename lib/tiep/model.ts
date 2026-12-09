@@ -21,10 +21,13 @@ export const GROUPS = [
 ] as const;
 export type Group = (typeof GROUPS)[number];
 
-export const FEED_TYPES = ["Marine Fish Feed", "Hatchery Feed"] as const;
+/** Hatchery and Nursery Feed (was "Hatchery Feed"; the old value is read as this one). */
+export const HNF = "Hatchery and Nursery Feed";
+export const MFF = "Marine Fish Feed";
+export const FEED_TYPES = [MFF, HNF] as const;
 export const PRODUCTS = [
-  "Marine Fish Feed",
-  "Hatchery Feed",
+  MFF,
+  HNF,
   "Broodstock Feed",
   "Microalgae",
   "Artemia",
@@ -82,6 +85,56 @@ export interface ImportExt {
   duty_total: number | null;
   remarks: string | null;
   legacy_id: string | null;
+  /** "Local" for local purchases (H-series), migration 0031. */
+  line_id?: string | null;
+  /** Expiry per the listing: the line's due date instead of import date + period. */
+  ex_date?: string | null;
+  list_bal_qty?: number | null;
+  list_liability?: number | null;
+  src?: string | null;
+}
+
+/** A line of a supplier invoice under a CusDec. */
+export interface CusdocLine {
+  product: string;
+  qty: number;
+  unit: string;
+  note?: string;
+  /** Sub group chosen for this line only (fish feed). */
+  sg?: string;
+  /** Import line (key) the invoice line belongs to, when set by hand. */
+  regKey?: string;
+}
+
+/** Supplier invoice(s) under one CusDec (tiep_cusdocs). */
+export interface Cusdoc {
+  id: string;
+  company_id: string;
+  cusdec: string;
+  year: number | null;
+  reg_keys: string[];
+  supplier: string | null;
+  inv_no: string | null;
+  inv_date: string | null;
+  imp_ref: string | null;
+  hs: string | null;
+  lines: CusdocLine[];
+  total_kg: number | null;
+  total_unit: string | null;
+  status: "match" | "check" | "missing" | null;
+  check: string | null;
+  files: { path: string; name: string; size?: number; at?: string; src?: string }[];
+  src: string | null;
+}
+
+/** Fish feed item -> sub group (tiep_feedmap). */
+export interface FeedMap {
+  id: string;
+  company_id: string;
+  key: string;
+  item: string;
+  supplier: string;
+  sg: string;
 }
 
 export interface Cancellation {
@@ -150,11 +203,30 @@ export interface StdMaterial {
   annual: number;
   perKg: number;
 }
+export interface StdPackItem {
+  material: string;
+  size?: string;
+  uom?: string;
+  conversion?: string | number;
+  hs: string;
+  annualQty: number;
+  unitPrice?: number;
+  value?: number;
+}
+/** A packing specification of Annexure P01. */
+export interface StdPacking {
+  spec?: string;
+  ffItem?: string;
+  product: string;
+  name?: string;
+  outputKg: number;
+  items: StdPackItem[];
+}
 export interface StdMud {
   label: string;
   hs: string;
   uom: string;
-  basis: "fish" | "boxes";
+  basis: "fish" | "boxes" | "packing";
   per1000: number;
   grp: string;
   kind: string;
@@ -174,6 +246,10 @@ export interface Standard {
   yields: StdYield[];
   materials: StdMaterial[];
   mud: StdMud[];
+  /** Annexure P01 packing (migration 0031). */
+  packing?: StdPacking[];
+  packing_totals?: unknown;
+  packing_source?: string | null;
 }
 
 export interface SkuItem {
@@ -250,11 +326,215 @@ export function entryDate(e: Pick<CustomsEntry, "cusdec_date" | "cusdec_month">)
   return { date: null, guessed: false };
 }
 
-/** Product of a line: its group, with fish feed split into marine and hatchery feed. */
+/** A feed type as held: "Hatchery Feed" (old name) is read as Hatchery and Nursery Feed. */
+export const fk = (v: string | null | undefined): string => (/^hatchery feed$/i.test(String(v ?? "").trim()) ? HNF : String(v ?? ""));
+const isFeedType = (v: string) => (FEED_TYPES as readonly string[]).includes(v);
+
+/** MUD claim label: the two feed labels in their current names; other labels unchanged. */
+export function mudLbl(l: string | null | undefined): string {
+  const t = String(l ?? "").trim();
+  return /^hatchery( and nursery)? feeds?$/i.test(t) ? HNF : /^marine fish feeds?$/i.test(t) ? MFF : String(l ?? "");
+}
+export const sameLbl = (a: string | null | undefined, b: string | null | undefined) => mudLbl(a) === mudLbl(b);
+
+/** Stage name as shown ("Hatchery" is now "Hatchery and Nursery"). */
+export const stg = (v: string | null | undefined) => (v === "Hatchery" ? "Hatchery and Nursery" : (v ?? ""));
+
+/** Product of a line: its group, with fish feed split into marine and hatchery and nursery feed. */
 export function prodOf(grp: string, ftype: string | null | undefined, desc: string | null | undefined): string {
   if (grp !== "Fish Feed") return grp;
-  if (ftype && (FEED_TYPES as readonly string[]).includes(ftype)) return ftype;
-  return /HATCHERY/i.test(desc ?? "") ? "Hatchery Feed" : "Marine Fish Feed";
+  const ft = fk(ftype);
+  if (isFeedType(ft)) return ft;
+  return /HATCHERY/i.test(desc ?? "") ? HNF : MFF;
+}
+
+/** Sub group of a standard's material: fish feed grow-out is marine, other fish feed hatchery and nursery. */
+export function stdSub(m: Pick<StdMaterial, "grp" | "sub" | "stage" | "mat"> | null | undefined): string {
+  if (!m || !m.grp) return "—";
+  if (m.grp !== "Fish Feed") return m.grp;
+  return m.sub === "marine" || m.stage === "Grow-out" || /marine|grow-?out/i.test(m.mat || "") ? MFF : HNF;
+}
+
+// ---- Invoices under CusDecs and the fish feed item map -----------------------------------------------------
+
+/** Fish feed item name as grouped on the item map ("Fish feed" and the bag size left out). */
+export function normItem(p: string | null | undefined): string {
+  let t = String(p ?? "").replace(/\s+/g, " ").trim();
+  t = t.replace(/^fish feed\s+/i, "").replace(/\s*\((hatchery|marine)( fish)? feed\)\s*$/i, "");
+  const m = /^otohime\s+([a-z]\d)\b/i.exec(t);
+  if (m) t = "Otohime " + m[1].toUpperCase();
+  return t.trim();
+}
+
+/** Key of an item on the fish feed item map. */
+export const fmKey = (sup: string | null | undefined, item: string | null | undefined) =>
+  "FM-" +
+  (String(sup ?? "") + "-" + String(item ?? ""))
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 140);
+
+/** Kg of an invoice line: bags, tubs … of "n kg" count as n kg each. */
+export function lineKg(l: Pick<CusdocLine, "qty" | "unit" | "product">): number {
+  const q = num(l.qty);
+  const u = String(l.unit ?? "").toLowerCase();
+  if (["bag", "tub", "bucket", "case", "can", "bottle", "jar"].includes(u)) {
+    const m = /(\d+(?:\.\d+)?)\s*kg/i.exec(l.product ?? "");
+    if (m) return q * num(m[1]);
+  }
+  return q;
+}
+
+/** What the cusdoc helpers need of an import line. */
+interface RegRef {
+  key: string;
+  cusdec: string;
+  date: string | null;
+  item: number;
+  qty: number;
+  grp: string;
+  ftype: string | null;
+  desc: string;
+}
+
+/** Index of the cusdocs: by import line key, and by CusDec no. (for CusDecs whose lines were not linked). */
+export interface CusdocIndex {
+  byKey: Map<string, Cusdoc>;
+  byCd: Map<string, Cusdoc[]>;
+  feed: Map<string, FeedMap>;
+}
+export function cusdocIndex(docs: Cusdoc[], feedmap: FeedMap[] = []): CusdocIndex {
+  const byKey = new Map<string, Cusdoc>();
+  const byCd = new Map<string, Cusdoc[]>();
+  for (const d of docs) {
+    for (const k of d.reg_keys ?? []) byKey.set(k, d);
+    const c = normP(d.cusdec);
+    byCd.set(c, [...(byCd.get(c) ?? []), d]);
+  }
+  return { byKey, byCd, feed: new Map(feedmap.map((f) => [f.key, f])) };
+}
+
+/** The cusdoc of an import line (key of the line, or of the line it was split from). */
+export function cdFor(ix: CusdocIndex, r: { key: string; splitOf?: string | null; cusdec: string; date: string | null }): Cusdoc | null {
+  const a = ix.byKey.get(r.splitOf || r.key);
+  if (a) return a;
+  const y = (r.date ?? "").slice(0, 4);
+  return (ix.byCd.get(normP(r.cusdec)) ?? []).find((d) => String(d.year ?? "") === y) ?? null;
+}
+
+/**
+ * Invoice lines of a cusdoc per import line: an explicit regKey wins; else, with one import line, all of them;
+ * else greedily in item order, each import line taking lines until its quantity is reached (the last takes the rest).
+ */
+export function cdAssign(d: Cusdoc, regOf: (key: string) => RegRef | undefined): Record<string, number[]> {
+  const L = d.lines ?? [];
+  const out: Record<string, number[]> = {};
+  const regs = (d.reg_keys ?? [])
+    .map((k) => regOf(k))
+    .filter((r): r is RegRef => !!r)
+    .sort((a, b) => a.item - b.item || a.key.localeCompare(b.key));
+  if (L.some((l) => l.regKey)) {
+    L.forEach((l, i) => {
+      const k = l.regKey || regs[0]?.key;
+      if (k) (out[k] ??= []).push(i);
+    });
+    return out;
+  }
+  if (regs.length <= 1) {
+    if (regs[0]) out[regs[0].key] = L.map((_, i) => i);
+    return out;
+  }
+  let i = 0;
+  regs.forEach((r, ri) => {
+    out[r.key] = [];
+    if (ri === regs.length - 1) {
+      while (i < L.length) out[r.key].push(i++);
+      return;
+    }
+    let s = 0;
+    while (i < L.length && s < r.qty - 0.001) {
+      s += lineKg(L[i]);
+      out[r.key].push(i++);
+    }
+  });
+  return out;
+}
+
+/** Sub group of a fish feed item on the item map, "" when not mapped. */
+export function fmSg(ix: CusdocIndex, d: Cusdoc | null, l: CusdocLine | null | undefined): string {
+  const x = ix.feed.get(fmKey(d?.supplier, normItem(l?.product)));
+  const v = fk(x?.sg);
+  return isFeedType(v) ? v : "";
+}
+
+/** Sub group of an invoice line: its own choice, else the item map; "" for neither (the import line's default). */
+export function lineSg(ix: CusdocIndex, d: Cusdoc | null, l: CusdocLine | null | undefined): string {
+  const v = fk(l?.sg);
+  return isFeedType(v) ? v : fmSg(ix, d, l);
+}
+
+/** Kg per sub group of a fish feed import line's invoice lines, or null when none of them has a sub group. */
+export function feedMix(ix: CusdocIndex, r: RegRef, regOf: (key: string) => RegRef | undefined): Record<string, number> | null {
+  if (r.grp !== "Fish Feed") return null;
+  const d = cdFor(ix, r);
+  if (!d) return null;
+  const idx = cdAssign(d, regOf)[r.key] ?? [];
+  if (!idx.length || !idx.some((i) => lineSg(ix, d, d.lines[i]))) return null;
+  const def = prodOf(r.grp, r.ftype, r.desc);
+  const m: Record<string, number> = {};
+  for (const i of idx) {
+    const k = lineSg(ix, d, d.lines[i]) || def;
+    m[k] = (m[k] ?? 0) + lineKg(d.lines[i]);
+  }
+  return m;
+}
+
+// ---- Annexure P01 packing ----------------------------------------------------------------------------------
+
+/** Packing HS codes claimed on the MUD, in form order, with their labels. */
+export const PK_HS: [string, string][] = [
+  ["4819 1000", "Packing: cartons & boxes"],
+  ["3923 2190", "Packing: polyethylene bags & sheets"],
+  ["3923 2990", "Packing: other plastic bags & pouches"],
+  ["3921 9096", "Packing: printed film bags"],
+  ["3926 9090", "Packing: styrofoam boxes"],
+  ["7607 1190", "Packing: aluminium foil"],
+  ["3919 9010", "Packing: labels & stickers"],
+];
+/** HS code digits only (8). */
+export const hsD = (v: unknown) => String(v ?? "").replace(/\D/g, "").slice(0, 8);
+export const pkLabel = (hs: string) => PK_HS.find((x) => hsD(x[0]) === hsD(hs))?.[1] ?? "Packing: HS " + hs;
+export const pkHsOrder = (hs: string) => {
+  const i = PK_HS.findIndex((x) => hsD(x[0]) === hsD(hs));
+  return i < 0 ? 99 : i;
+};
+
+const pkCache = new WeakMap<object, { rates: Record<string, Record<string, number>>; kg: Record<string, number> }>();
+/**
+ * Pieces of each packing HS per kg of exported product, per product (normP): Σ annual qty ÷ Σ approved output kg
+ * over the product's P01 specifications. Null when the standard has no packing.
+ */
+export function pkRates(st: Standard | null | undefined) {
+  if (!st || !Array.isArray(st.packing) || !st.packing.length) return null;
+  const c = pkCache.get(st);
+  if (c) return c;
+  const out: Record<string, Record<string, number>> = {};
+  const kg: Record<string, number> = {};
+  for (const sp of st.packing) {
+    const k = normP(sp.product);
+    if (!k) continue;
+    kg[k] = (kg[k] ?? 0) + num(sp.outputKg);
+    const o = (out[k] ??= {});
+    for (const it of sp.items ?? []) {
+      const h = it.hs || "";
+      o[h] = (o[h] ?? 0) + num(it.annualQty);
+    }
+  }
+  for (const k in out) for (const h in out[k]) out[k][h] = kg[k] > 0 ? out[k][h] / kg[k] : 0;
+  const r = { rates: out, kg };
+  pkCache.set(st, r);
+  return r;
 }
 export const grpOfProd = (p: string) => ((FEED_TYPES as readonly string[]).includes(p) ? "Fish Feed" : p);
 
@@ -286,9 +566,18 @@ export function groupByHs(entries: CustomsEntry[], exts: Map<string, ImportExt>)
 // ---- Import lines -------------------------------------------------------------------------------------------
 
 export interface TiepLine {
+  /** Line key: CusDec|invoice|item, with "~M" / "~H" for the two parts of a split fish feed line. */
   key: string;
   /** IMP-0001 for lines from the TIEP app, else CusDec · item. */
   id: string;
+  /** As shown in the Line ID column: "Local" for local purchases, "<id>-M" / "-H" for split parts, else the id. */
+  label: string;
+  /** "Local" for local purchases (H-series), else "". */
+  lineId: string;
+  /** Key of the line this part was split from (fish feed of both sub groups), else null. */
+  splitOf: string | null;
+  /** Share of the line this part carries (by kg on the invoice). */
+  splitShare: number | null;
   cusdec: string;
   inv: string;
   item: number;
@@ -296,6 +585,7 @@ export interface TiepLine {
   dateGuessed: boolean;
   hs: string;
   desc: string;
+  /** Supplier: the register's, else the invoice's under the CusDec. */
   sup: string;
   /** Material group; "" when not classified. */
   grp: Group | "";
@@ -303,6 +593,8 @@ export interface TiepLine {
   grpGuessed: boolean;
   ftype: string | null;
   prod: string;
+  /** Sub group: the fish feed type for fish feed, else the group. */
+  sub: string;
   cat: string;
   uom: string;
   qty: number;
@@ -326,6 +618,8 @@ export interface TiepLine {
   pending: boolean;
   dutyTotal: number | null;
   hasExt: boolean;
+  /** Expiry per the listing (local purchases): the due date. */
+  exDate: string | null;
   // Derived
   cqty: number;
   pqty: number;
@@ -357,55 +651,195 @@ function dutiesSuspended(cidc: string, palc: string, ssclc: string, cid: number,
   return (cidc === "0" ? cid : 0) + (palc === "0" ? pal : 0) + (ssclc === "0" ? sscl : 0);
 }
 
+/** An import line before balances: register entry plus TIEP fields (a split part carries its share). */
+type BaseLine = Omit<
+  TiepLine,
+  | "cqty" | "pqty" | "xqty" | "dsus" | "vdef" | "tsus" | "bal" | "left" | "pct" | "osv" | "osd" | "dn" | "due" | "days"
+  | "status" | "overdue" | "fifo" | "prod" | "sub" | "cat" | "label"
+>;
+
+/** Share of a cancellation posting per line key (for postings on a split line, the part(s) it went to). */
+export type CancelAlloc = Map<string, { key: string; q: number }[]>;
+
+export interface RegisterOpts {
+  periodDays: number;
+  asAt: string;
+  xqty?: Map<string, number>;
+  cusdocs?: Cusdoc[];
+  feedmap?: FeedMap[];
+}
+
 /**
  * The import lines with their balances and status, oldest first, with FIFO numbers within each material
- * group. `xqty` (FIFO proposals for invoices without a saved MUD) is added by the caller when known.
+ * group. A fish feed line whose invoice lines are of both sub groups is split into two parts (keys "~M" and "~H",
+ * quantity and duties shared by kg); postings on it go to the part their text names ("hatch" / "marine"), the
+ * rest fill the marine part first, then the other, completed before planned. `calloc` records where each
+ * posting on a split line went. `xqty` (FIFO proposals for invoices without a saved MUD) is added when known.
  */
-export function buildLines(
-  entries: CustomsEntry[],
-  exts: ImportExt[],
-  cancels: Cancellation[],
-  opts: { periodDays: number; asAt: string; xqty?: Map<string, number> },
-): TiepLine[] {
+export function buildRegister(entries: CustomsEntry[], exts: ImportExt[], cancels: Cancellation[], opts: RegisterOpts) {
   const extBy = new Map(exts.map((x) => [lineKey(x.cusdec_no, x.invoice_no, x.item_no), x]));
   const byHs = groupByHs(entries, extBy);
-  const done = new Map<string, number>();
-  const plan = new Map<string, number>();
-  for (const c of cancels) {
-    const k = lineKey(c.cusdec_no, c.invoice_no, c.item_no);
-    const m = c.status === "Planned" ? plan : done;
-    m.set(k, (m.get(k) ?? 0) + num(c.qty));
-  }
   const asat = dnum(opts.asAt);
   const period = num(opts.periodDays) || 365;
+  const ix = cusdocIndex(opts.cusdocs ?? [], opts.feedmap ?? []);
 
-  const rows: TiepLine[] = entries.map((e) => {
+  const base: BaseLine[] = entries.map((e) => {
     const key = lineKey(e.cusdec_no, e.invoice_no, e.item_no);
     const x = extBy.get(key);
     const guess = !x?.grp && e.hs_code ? byHs.get(e.hs_code.replace(/\D/g, "")) : undefined;
     const grp: Group | "" = x?.grp ?? guess ?? "";
     const { date, guessed } = entryDate(e);
-    const qty = num(e.quantity);
-    const req: Req = x?.req ?? defaultReq(e.cusdec_no, grp);
-    const na = req === "No";
-    const pending = !!x?.pending;
-    const cqty = r4(done.get(key) ?? 0);
-    const pqty = r4(plan.get(key) ?? 0);
-    const xqty = r4(opts.xqty?.get(key) ?? 0);
-    const cidc = e.cid_code ?? "";
-    const palc = e.pal_code ?? "";
-    const ssclc = e.sscl_code ?? "";
-    const vatc = e.vat_code ?? "";
-    const dutyTotal = x?.duty_total ?? null;
-    const dsus = dutiesSuspended(cidc, palc, ssclc, num(e.cid_amount), num(e.pal_amount), num(e.sscl_amount), dutyTotal);
-    const vdef = vatc === "2" ? num(e.vat_amount) : 0;
+    const lineId = x?.line_id ?? "";
+    return {
+      key,
+      id: x?.legacy_id || `${e.cusdec_no} · ${e.item_no}`,
+      lineId,
+      splitOf: null,
+      splitShare: null,
+      cusdec: e.cusdec_no,
+      inv: e.invoice_no,
+      item: e.item_no,
+      date,
+      dateGuessed: guessed,
+      hs: e.hs_code ?? "",
+      desc: e.description ?? "",
+      sup: e.party ?? "",
+      grp,
+      grpGuessed: !x?.grp && !!guess,
+      ftype: x?.ftype ? fk(x.ftype) : null,
+      uom: e.uom ?? "",
+      qty: num(e.quantity),
+      cur: e.currency_type ?? "",
+      rate: num(e.ex_rate),
+      invfc: num(e.invoice_value),
+      cval: num(e.customs_value),
+      cid: num(e.cid_amount),
+      cidc: e.cid_code ?? "",
+      pal: num(e.pal_amount),
+      palc: e.pal_code ?? "",
+      sscl: num(e.sscl_amount),
+      ssclc: e.sscl_code ?? "",
+      vatv: num(e.vat_base),
+      vat: num(e.vat_amount),
+      vatc: e.vat_code ?? "",
+      vatt: e.vat_type ?? "",
+      file: e.file_name ?? "",
+      rem: x?.remarks ?? "",
+      req: x?.req ?? defaultReq(e.cusdec_no, grp),
+      pending: !!x?.pending,
+      dutyTotal: x?.duty_total ?? null,
+      hasExt: !!x,
+      exDate: x?.ex_date ?? null,
+      tiep: e.cusdec_no.trim().toUpperCase().startsWith("S") || lineId === "Local",
+      ek: `${e.cusdec_no}|${date ? date.slice(0, 4) : ""}`,
+      fy: fyOf(date),
+      month: date ? `${MON[+date.slice(5, 7) - 1]} ${date.slice(0, 4)}` : "",
+    };
+  });
+
+  // Split fish feed lines whose invoice lines are of both sub groups; a line of one sub group takes it.
+  const baseOf = new Map(base.map((b) => [b.key, b]));
+  const regOf = (k: string) => baseOf.get(k);
+  const recs: BaseLine[] = [];
+  const parts = new Map<string, BaseLine[]>();
+  for (const b of base) {
+    const m = feedMix(ix, b, regOf);
+    const ks = m ? Object.keys(m).filter((k) => m[k] > 0) : [];
+    if (ks.length >= 2) {
+      const tot = ks.reduce((a, k) => a + m![k], 0);
+      const ps = ks
+        .sort((a, c) => (a === MFF ? -1 : c === MFF ? 1 : 0))
+        .map((k): BaseLine => {
+          const f = m![k] / tot;
+          const sc = (v: number) => v * f;
+          return {
+            ...b,
+            key: b.key + "~" + (k === HNF ? "H" : "M"),
+            splitOf: b.key,
+            splitShare: f,
+            ftype: k,
+            qty: r4(b.qty * f),
+            desc: (b.desc || "") + " · " + k,
+            dutyTotal: b.dutyTotal == null ? null : sc(b.dutyTotal),
+            cid: sc(b.cid),
+            pal: sc(b.pal),
+            sscl: sc(b.sscl),
+            vat: sc(b.vat),
+            cval: sc(b.cval),
+            vatv: sc(b.vatv),
+            invfc: sc(b.invfc),
+          };
+        });
+      parts.set(b.key, ps);
+      recs.push(...ps);
+    } else recs.push(ks.length === 1 ? { ...b, ftype: ks[0] } : b);
+  }
+  // Supplier from the invoice under the CusDec when the register has none.
+  for (const r of recs) if (!r.sup) r.sup = cdFor(ix, r)?.supplier ?? "";
+
+  // Postings: on the line, or (split lines) on the part their text names, else filling the parts in order.
+  const done = new Map<string, number>();
+  const plan = new Map<string, number>();
+  const add = (m: Map<string, number>, k: string, q: number) => m.set(k, (m.get(k) ?? 0) + q);
+  const calloc: CancelAlloc = new Map();
+  const und: { c: Cancellation; k: string; q: number; pl: boolean }[] = [];
+  for (const c of cancels) {
+    const k = lineKey(c.cusdec_no, c.invoice_no, c.item_no);
+    const q = num(c.qty);
+    const pl = c.status === "Planned";
+    const ps = parts.get(k);
+    if (ps) {
+      const t = /hatch/i.test(c.item ?? "") ? "H" : /marine/i.test(c.item ?? "") ? "M" : null;
+      const pid = t && ps.some((p) => p.key === k + "~" + t) ? k + "~" + t : null;
+      if (pid) {
+        add(pl ? plan : done, pid, q);
+        calloc.set(c.id, [{ key: pid, q }]);
+      } else und.push({ c, k, q, pl });
+      continue;
+    }
+    add(pl ? plan : done, k, q);
+  }
+  for (const wantPl of [false, true])
+    for (const u of und) {
+      if (u.pl !== wantPl) continue;
+      const ps = parts.get(u.k)!;
+      const bag = u.pl ? plan : done;
+      const arr: { key: string; q: number }[] = [];
+      let rem = u.q;
+      for (const p of ps) {
+        if (rem <= 0) break;
+        const cap = Math.max(0, p.qty - (done.get(p.key) ?? 0) - (plan.get(p.key) ?? 0));
+        const t = Math.min(cap, rem);
+        if (t > 0) {
+          add(bag, p.key, t);
+          rem -= t;
+          arr.push({ key: p.key, q: t });
+        }
+      }
+      if (rem > 0) {
+        add(bag, ps[0].key, rem);
+        const a0 = arr.find((x) => x.key === ps[0].key);
+        if (a0) a0.q += rem;
+        else arr.push({ key: ps[0].key, q: rem });
+      }
+      calloc.set(u.c.id, arr);
+    }
+
+  const rows: TiepLine[] = recs.map((b) => {
+    const qty = b.qty;
+    const na = b.req === "No";
+    const cqty = r4(done.get(b.key) ?? 0);
+    const pqty = r4(plan.get(b.key) ?? 0);
+    const xqty = r4(opts.xqty?.get(b.key) ?? 0);
+    const dsus = dutiesSuspended(b.cidc, b.palc, b.ssclc, b.cid, b.pal, b.sscl, b.dutyTotal);
+    const vdef = b.vatc === "2" ? b.vat : 0;
     const tsus = dsus + vdef;
-    const dn = dnum(date);
-    const dueN = na || isNaN(dn) ? null : dn + period;
+    const dn = dnum(b.date);
+    const dueN = na ? null : b.exDate ? dnum(b.exDate) : isNaN(dn) ? null : dn + period;
 
     let bal: number | null, left: number | null, pct: number | null, osv: number, osd: number, days: number | null;
     let status: LineStatus, overdue: boolean;
-    if (pending && !na) {
+    if (b.pending && !na) {
       bal = null;
       left = null;
       pct = null;
@@ -436,47 +870,15 @@ export function buildLines(
                   : pqty > 0
                     ? "Partly planned"
                     : "Open";
-      overdue = !na && left > 0 && dueN != null && asat > dueN;
+      overdue = !na && left > 0 && dueN != null && !isNaN(dueN) && asat > dueN;
     }
-    const year = date ? date.slice(0, 4) : "";
+    const prod = b.grp ? prodOf(b.grp, b.ftype, b.desc) : NO_GROUP;
     return {
-      key,
-      id: x?.legacy_id || `${e.cusdec_no} · ${e.item_no}`,
-      cusdec: e.cusdec_no,
-      inv: e.invoice_no,
-      item: e.item_no,
-      date,
-      dateGuessed: guessed,
-      hs: e.hs_code ?? "",
-      desc: e.description ?? "",
-      sup: e.party ?? "",
-      grp,
-      grpGuessed: !x?.grp && !!guess,
-      ftype: x?.ftype ?? null,
-      prod: grp ? prodOf(grp, x?.ftype, e.description) : NO_GROUP,
-      cat: grp ? CATEGORY[grp] : "",
-      uom: e.uom ?? "",
-      qty,
-      cur: e.currency_type ?? "",
-      rate: num(e.ex_rate),
-      invfc: num(e.invoice_value),
-      cval: num(e.customs_value),
-      cid: num(e.cid_amount),
-      cidc,
-      pal: num(e.pal_amount),
-      palc,
-      sscl: num(e.sscl_amount),
-      ssclc,
-      vatv: num(e.vat_base),
-      vat: num(e.vat_amount),
-      vatc,
-      vatt: e.vat_type ?? "",
-      file: e.file_name ?? "",
-      rem: x?.remarks ?? "",
-      req,
-      pending,
-      dutyTotal,
-      hasExt: !!x,
+      ...b,
+      label: b.splitOf ? (b.lineId || b.id) + "-" + (b.ftype === HNF ? "H" : "M") : b.lineId || b.id,
+      prod,
+      sub: b.grp === "Fish Feed" ? prod : b.grp,
+      cat: b.grp ? CATEGORY[b.grp] : "",
       cqty,
       pqty,
       xqty,
@@ -489,14 +891,10 @@ export function buildLines(
       osv,
       osd,
       dn,
-      due: dueN == null ? null : isoFromNum(dueN),
+      due: dueN == null || isNaN(dueN) ? null : isoFromNum(dueN),
       days,
       status,
       overdue,
-      tiep: e.cusdec_no.trim().toUpperCase().startsWith("S"),
-      ek: `${e.cusdec_no}|${year}`,
-      fy: fyOf(date),
-      month: date ? `${MON[+date.slice(5, 7) - 1]} ${year}` : "",
       fifo: null,
     };
   });
@@ -514,8 +912,43 @@ export function buildLines(
     seq.set(r.grp, n);
     r.fifo = n;
   }
-  return rows;
+  return { lines: rows, calloc, splitKeys: new Map([...parts].map(([k, ps]) => [k, ps.map((p) => p.key)])), cusdocs: ix };
 }
+
+/** The import lines (see buildRegister). */
+export function buildLines(entries: CustomsEntry[], exts: ImportExt[], cancels: Cancellation[], opts: RegisterOpts): TiepLine[] {
+  return buildRegister(entries, exts, cancels, opts).lines;
+}
+
+/**
+ * The line(s) a posting is on, with the quantity on each: its own line, or for a split line the part(s) it was
+ * attributed to (calloc); a posting on a split line without an attribution goes to its first part.
+ */
+export function canRows(
+  c: Pick<Cancellation, "id" | "cusdec_no" | "invoice_no" | "item_no" | "qty">,
+  lineOf: Map<string, TiepLine>,
+  calloc: CancelAlloc,
+  splitKeys: Map<string, string[]>,
+): { r: TiepLine; q: number; f: number }[] {
+  const k = lineKey(c.cusdec_no, c.invoice_no, c.item_no);
+  const q = num(c.qty);
+  const ps = splitKeys.get(k);
+  if (!ps) {
+    const r = lineOf.get(k);
+    return r ? [{ r, q, f: 1 }] : [];
+  }
+  const a = calloc.get(c.id);
+  if (a?.length) {
+    const tq = q || 1;
+    return a.flatMap((x) => {
+      const r = lineOf.get(x.key);
+      return r ? [{ r, q: x.q, f: x.q / tq }] : [];
+    });
+  }
+  const r = lineOf.get(ps[0]);
+  return r ? [{ r, q, f: 1 }] : [];
+}
+
 
 /** TIEP rows (fields or postings) whose import line is no longer in the Import Register. */
 export function orphans(entries: CustomsEntry[], exts: ImportExt[], cancels: Cancellation[]) {
@@ -912,7 +1345,10 @@ export function fRatio(perKg: number): string {
   return "1 : " + (x >= 100 ? x.toLocaleString("en-US", { maximumFractionDigits: 0 }) : x.toFixed(2));
 }
 
-/** Lines claimed on the MUD form: the standard's own, else defaults from its materials. */
+/**
+ * Lines claimed on the MUD form: the standard's own, else defaults from its materials. Packing is claimed from
+ * the standard's Annexure P01 (see mudCompute), so there is no default cartons line.
+ */
 export function stdMud(st: Standard | null): StdMud[] {
   if (st && Array.isArray(st.mud) && st.mud.length) return st.mud;
   const ms = st?.materials ?? [];
@@ -925,12 +1361,11 @@ export function stdMud(st: Standard | null): StdMud[] {
   const hat = ms.filter((m) => m.sub === "hatchery").reduce((a, m) => a + num(m.perKg), 0);
   return [
     { label: "Marine Fish Feeds", hs: "2309 9010", uom: "kg", basis: "fish", per1000: (num(st?.fcr) || 2) * 1000, grp: "Fish Feed", kind: "Marine Fish Feed", kw: "" },
-    { label: "Hatchery Feed", hs: "2309 9010", uom: "kg", basis: "fish", per1000: Math.round(hat * 1000), grp: "Fish Feed", kind: "Hatchery Feed", kw: "" },
+    { label: HNF, hs: "2309 9010", uom: "kg", basis: "fish", per1000: Math.round(hat * 1000), grp: "Fish Feed", kind: HNF, kw: "" },
     { label: "Rotigrow", hs: "13021990", uom: "Ltr", basis: "fish", per1000: pk(/rotigrow/i), grp: "Microalgae", kind: "", kw: "" },
     { label: "Chloramx", hs: "29055900", uom: "kg", basis: "fish", per1000: pk(/chlor/i), grp: "Chemicals", kind: "", kw: "" },
     { label: "Artemia", hs: "23099020", uom: "kg", basis: "fish", per1000: pg("Artemia"), grp: "Artemia", kind: "", kw: "" },
     { label: "Artemia Enrichment", hs: "29379000", uom: "kg", basis: "fish", per1000: pk(/enrichment/i), grp: "Enrichment", kind: "", kw: "" },
-    { label: "Cartons", hs: "48191000", uom: "Nos", basis: "boxes", per1000: 0, grp: "Packaging", kind: "", kw: "carton" },
   ];
 }
 

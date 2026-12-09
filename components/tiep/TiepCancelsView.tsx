@@ -232,7 +232,7 @@ export default function TiepCancelsView() {
       ]);
       for (const l of e.lines.values())
         out.push([
-          e.label, type, l.status, e.invTxt, e.date, src, l.r.cusdec, l.r.date, l.r.id, l.item,
+          e.label, type, l.status, e.invTxt, e.date, src, l.r.cusdec, l.r.date, l.r.label, l.item,
           ...cols.map((c) => (c.k === l.k ? r4(l.qty) : "")),
           Math.round(l.duty),
         ]);
@@ -445,7 +445,7 @@ export default function TiepCancelsView() {
                         <td></td>
                         <td>{fdate(l.r.date)}</td>
                         <td className={s.wrap} colSpan={2} style={{ minWidth: 200 }}>
-                          {l.r.id} · {l.item || l.r.desc}
+                          {l.r.label} · {l.item || l.r.desc}
                         </td>
                         {cols.map((c) =>
                           c.k === l.k ? (

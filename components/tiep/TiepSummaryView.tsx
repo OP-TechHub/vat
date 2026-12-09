@@ -263,8 +263,11 @@ export default function TiepSummaryView() {
                           <td>
                             {r.cusdec} · {fdate(r.date)}
                           </td>
-                          <td className="font-mono">{r.id}</td>
-                          <td className="whitespace-normal min-w-[220px]">{r.desc}</td>
+                          <td className="font-mono">{r.label}</td>
+                          <td className="whitespace-normal min-w-[220px]">
+                            {r.desc}
+                            {r.sup && <div className="text-[11px] text-muted">{r.sup}</div>}
+                          </td>
                           <td className="num">
                             <StatusChip line={r} />
                           </td>

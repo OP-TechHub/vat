@@ -10,12 +10,18 @@ import {
   GROUPS,
   fRatio,
   fdate,
+  fk,
   normP,
+  pkHsOrder,
+  pkLabel,
+  pkRates,
   r4,
   stdCheckGaps,
   stdList,
   stdMud,
   stdShort,
+  stdSub,
+  stg,
   type Standard,
   type StdMaterial,
   type StdMud,
@@ -163,6 +169,8 @@ export default function TiepStandardsView() {
             </div>
             <h3 className="text-[14px] font-semibold m-0">2 · Raw fish → raw materials</h3>
             <MaterialsTable s={x} />
+            <h3 className="text-[14px] font-semibold m-0">3 · Exported product → packing materials (Annexure P01)</h3>
+            <PackingTables s={x} />
           </>
         )}
       </div>
@@ -182,11 +190,12 @@ function MaterialsTable({ s }: { s: Standard }) {
     <tr className={cls}>
       <td className="whitespace-normal">
         {m.mat}
-        <div className="text-[11px] text-muted">{m.stage}</div>
+        <div className="text-[11px] text-muted">{stg(m.stage)}</div>
       </td>
       <td className="font-mono">{m.hs}</td>
       <td>{m.uom}</td>
       <td>{m.grp || "—"}</td>
+      <td>{stdSub(m)}</td>
       <td className="num">{fx(m.annual, 0)}</td>
       <td className="num">{fx(m.perKg, 6)}</td>
       <td className="num">{fx(m.perKg * 1000, 3)}</td>
@@ -202,6 +211,7 @@ function MaterialsTable({ s }: { s: Standard }) {
             <th>HS</th>
             <th>UoM</th>
             <th>Register group</th>
+            <th>Sub group</th>
             <th className="num">Approval qty / yr</th>
             <th className="num">Per kg fish</th>
             <th className="num">Per 1,000 kg fish</th>
@@ -215,8 +225,8 @@ function MaterialsTable({ s }: { s: Standard }) {
               {i === lastHat &&
                 row(
                   {
-                    mat: "Hatchery feed 0.50–3.00 mm (subtotal)",
-                    stage: "Used as 'Hatchery Feed' in batch plans",
+                    mat: "Hatchery and Nursery feed 0.50–3.00 mm (subtotal)",
+                    stage: "Used as 'Hatchery and Nursery Feed' in batch plans",
                     hs: "2309 9010",
                     uom: "Kg",
                     grp: "Fish Feed",
@@ -231,6 +241,140 @@ function MaterialsTable({ s }: { s: Standard }) {
         </tbody>
       </table>
     </div>
+  );
+}
+
+/** Annexure P01: pieces of each packing HS per kg of exported product, and every approved specification. */
+function PackingTables({ s }: { s: Standard }) {
+  const R = pkRates(s);
+  const P = s.packing ?? [];
+  if (!R) return <p className="note m-0">No packing materials loaded for this standard. Without them, MUDs claim no packing.</p>;
+  const hs = [...new Set(P.flatMap((sp) => (sp.items ?? []).map((i) => i.hs)))].sort((a, b) => pkHsOrder(a) - pkHsOrder(b));
+  const prods = [...s.yields.map((y) => y.product), ...P.map((sp) => sp.product)].filter(
+    (v, i, a) => a.findIndex((z) => normP(z) === normP(v)) === i,
+  );
+  const tot = s.packing_totals as { qty?: number; value?: number; outputKg?: number } | null | undefined;
+  let tq = 0;
+  let tv = 0;
+  let to = 0;
+  for (const sp of P) {
+    to += Number(sp.outputKg) || 0;
+    for (const it of sp.items ?? []) {
+      tq += Number(it.annualQty) || 0;
+      tv += Number(it.value) || 0;
+    }
+  }
+  return (
+    <>
+      <p className="note m-0">
+        Pieces of each packing material per kg of exported product = annual approved quantity ÷ approved output kg, per product
+        (all specifications of the product added together). On the MUD, packing is claimed per HS code and cancelled against
+        import lines <b>with the same HS code</b>, oldest first. Products with no P01 line claim no packing.
+      </p>
+      <div className="scroll">
+        <table className="tbl">
+          <thead>
+            <tr>
+              <th>Exported product</th>
+              <th className="num">Approved output kg</th>
+              {hs.map((h) => (
+                <th key={h} className="num">
+                  {pkLabel(h).replace(/^Packing: /, "")}
+                  <div className="font-mono text-[11px] text-muted">{h}</div>
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {prods.map((p) => {
+              const k = normP(p);
+              const rr = R.rates[k];
+              return (
+                <tr key={k}>
+                  <td className="whitespace-normal">{p}</td>
+                  <td className="num">{R.kg[k] ? fx(R.kg[k], 0) : <span className="text-muted">no P01 line</span>}</td>
+                  {hs.map((h) => (
+                    <td key={h} className="num">
+                      {rr && rr[h] ? fx(rr[h], 4) : <span className="text-muted">–</span>}
+                    </td>
+                  ))}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <details>
+        <summary className="text-muted cursor-pointer text-[13px]">Annexure P01 as approved: every packing specification</summary>
+        {s.packing_source && <p className="note m-0 mt-2">Source: {s.packing_source}</p>}
+        <div className="scroll mt-2">
+          <table className="tbl">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Specification (FF 03 product)</th>
+                <th>Packing material</th>
+                <th>Size</th>
+                <th>UOM</th>
+                <th>Conversion</th>
+                <th>HS code</th>
+                <th className="num">Annual qty (Nos)</th>
+                <th className="num">Unit price</th>
+                <th className="num">Value (Rs)</th>
+                <th className="num">Output kg</th>
+              </tr>
+            </thead>
+            <tbody>
+              {P.map((sp, si) =>
+                (sp.items ?? []).map((it, i) => (
+                  <tr key={si + "-" + i}>
+                    {i === 0 && (
+                      <>
+                        <td rowSpan={sp.items.length}>{sp.spec}</td>
+                        <td rowSpan={sp.items.length} className="whitespace-normal">
+                          <b>{sp.name}</b>
+                          <div className="text-[11px] text-muted">
+                            Item {sp.ffItem}: {sp.product}
+                          </div>
+                        </td>
+                      </>
+                    )}
+                    <td className="whitespace-normal">{it.material}</td>
+                    <td>{it.size}</td>
+                    <td>{it.uom}</td>
+                    <td>{it.conversion}</td>
+                    <td className="font-mono">{it.hs}</td>
+                    <td className="num">{fx(it.annualQty, 0)}</td>
+                    <td className="num">{fx(it.unitPrice, 2)}</td>
+                    <td className="num">{fx(it.value, 0)}</td>
+                    {i === 0 && (
+                      <td rowSpan={sp.items.length} className="num">
+                        {fx(sp.outputKg, 0)}
+                      </td>
+                    )}
+                  </tr>
+                )),
+              )}
+              <tr className="total">
+                <td colSpan={7}>
+                  Total
+                  {tot && (
+                    <div className="text-[11px] text-muted font-normal">
+                      Approval prints {fx(tot.qty, 0)} Nos, Rs {fx(tot.value, 0)}
+                      {tot.outputKg ? `, ${fx(tot.outputKg, 0)} kg` : ""}
+                    </div>
+                  )}
+                </td>
+                <td className="num">{fx(tq, 0)}</td>
+                <td></td>
+                <td className="num">{fx(tv, 0)}</td>
+                <td className="num">{fx(to, 0)}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </details>
+    </>
   );
 }
 
@@ -352,7 +496,7 @@ function StandardEditor({ std, onClose, onSaved }: { std: Standard | null; onClo
     })),
   );
   const [qs, setQs] = useState<QRow[]>(() =>
-    (std ? stdMud(std) : []).map((q) => ({ ...q, per1000: s6(q.per1000), basis: q.basis })),
+    (std ? stdMud(std) : []).map((q) => ({ ...q, per1000: s6(q.per1000), basis: q.basis, kind: q.kind ? fk(q.kind) : "" })),
   );
   const [msg, setMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -401,7 +545,7 @@ function StandardEditor({ std, onClose, onSaved }: { std: Standard | null; onClo
         basis: q.basis === "boxes" ? "boxes" : "fish",
         per1000: Number(q.per1000) || 0,
         grp: q.grp,
-        kind: q.kind,
+        kind: q.kind ? fk(q.kind) : "",
         kw: q.kw.trim(),
       }));
     const nm = name.trim() || std?.name || "";
@@ -549,8 +693,8 @@ function StandardEditor({ std, onClose, onSaved }: { std: Standard | null; onClo
                 <td>{inp(m.mat, (v) => upd(setMs, i, { mat: v }), {}, "w-full min-w-[160px]")}</td>
                 <td>
                   <select className="control" value={m.stage} onChange={(e) => upd(setMs, i, { stage: e.target.value })}>
-                    <option>Hatchery</option>
-                    <option>Grow-out</option>
+                    <option value="Hatchery">{stg("Hatchery")}</option>
+                    <option value="Grow-out">Grow-out</option>
                   </select>
                 </td>
                 <td>{inp(m.hs, (v) => upd(setMs, i, { hs: v }), {}, "w-[110px]")}</td>
@@ -566,7 +710,7 @@ function StandardEditor({ std, onClose, onSaved }: { std: Standard | null; onClo
                 <td>
                   <select className="control" value={m.sub} onChange={(e) => upd(setMs, i, { sub: e.target.value })}>
                     <option value="">—</option>
-                    <option value="hatchery">Hatchery feed subtotal</option>
+                    <option value="hatchery">Hatchery and Nursery feed subtotal</option>
                     <option value="liquid">Liquid hatchery feed</option>
                     <option value="marine">Marine (grow-out) feed</option>
                   </select>
