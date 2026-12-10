@@ -25,6 +25,7 @@ export type TabKey =
   | "reg_imports"
   | "reg_exports"
   | "reg_local"
+  | "reg_local_purchases"
   // TIEP
   | "tiep_summary"
   | "tiep_register"
@@ -131,6 +132,7 @@ export const TABS: TabDef[] = [
   { key: "reg_imports", module: "registers", href: "/registers/imports", label: "Import Register", actions: ["upload", "edit", "delete"] },
   { key: "reg_exports", module: "registers", href: "/registers/exports", label: "Export Register", actions: ["upload", "edit", "delete"] },
   { key: "reg_local", module: "registers", href: "/registers/local-sales", label: "Local Sales Register", actions: ["upload", "edit", "delete"] },
+  { key: "reg_local_purchases", module: "registers", href: "/registers/local-purchases", label: "Local Purchase Register", actions: ["upload", "edit", "delete"] },
 
   { key: "summary", module: "vat", href: "/vat/summary", label: "Summary", actions: [] },
   { key: "invoices", module: "vat", href: "/vat/invoices", label: "Invoice listing", actions: ["upload", "edit", "delete"] },

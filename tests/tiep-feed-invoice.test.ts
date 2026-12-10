@@ -33,11 +33,30 @@ describe("readFeedInvoice", () => {
     expect(r.supplier).toBe("Skretting (Nutreco Vietnam)");
     expect(r.invNo).toBe("SKV-2024-118");
     expect(r.lines).toEqual([
-      { product: "Stella B2-1", qty: 800, unit: "kg" },
-      { product: "Stella B5", qty: 12000, unit: "kg" },
+      { product: "Stella B2-1", qty: 800, unit: "kg", value: 2400 },
+      { product: "Stella B5", qty: 12000, unit: "kg", value: 18000 },
     ]);
     expect(r.totalKg).toBe(12800);
     expect(r.known).toBe(2);
+    expect(r.valued).toBe(2);
+  });
+
+  it("reads the amount column, not the unit price, and drops amounts that cannot be right", () => {
+    const r = readFeedInvoice(
+      page([
+        [[40, "SKRETTING - NUTRECO VIETNAM CO., LTD"]],
+        [[40, "Description"], [260, "Quantity (kg)"], [340, "Unit price USD/kg"], [440, "Amount USD"]],
+        [[40, "Stella B2"], [260, "10,000"], [340, "1.63"], [440, "16,300.00"]],
+        [[40, "Stella B5"], [260, "16,000"], [340, "1.30"], [440, "20,800.00"]],
+        [[40, "Stella B2-1"], [260, "5,000"], [340, "1.75"], [440, "2.00"]],
+      ]),
+      KNOWN,
+    );
+    expect(r.lines.map((l) => [l.product, l.qty, l.value])).toEqual([
+      ["Stella B2", 10000, 16300],
+      ["Stella B5", 16000, 20800],
+      ["Stella B2-1", 5000, undefined],
+    ]);
   });
 
   it("turns bags into kg by the bag size and ignores the bag size as a quantity", () => {

@@ -99,6 +99,8 @@ export interface CusdocLine {
   product: string;
   qty: number;
   unit: string;
+  /** Line amount in the invoice currency (FOB / invoice value), when read or typed. */
+  value?: number;
   note?: string;
   /** Sub group chosen for this line only (fish feed). */
   sg?: string;

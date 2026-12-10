@@ -16,8 +16,10 @@ import {
   downloadCsv,
   fdate,
   fk,
+  fmKey,
   fmSg,
   lineKey,
+  normItem,
   prodOf,
   r4,
   toCsv,
@@ -26,6 +28,7 @@ import {
   type TiepLine,
 } from "@/lib/tiep/model";
 import { attachCusdocFiles, openTiepDoc, saveCusdocLines, uploadTiepDoc } from "@/lib/tiep/actions";
+import { useFeedInvoiceRead } from "./useFeedInvoiceRead";
 
 type SortKey = "id" | "fifo" | "cusdec" | "dn" | "grp" | "qty" | "cqty" | "pqty" | "xqty" | "bal" | "tsus" | "osv" | "due" | "status";
 
@@ -486,7 +489,8 @@ function LineDialog({ line: r, onClose, onEdit }: { line: TiepLine; onClose: () 
       {r.grpGuessed && <div className="note">The group was taken from other lines with the same HS code. Save to confirm it for this line.</div>}
       {r.splitOf && (
         <div className="note">
-          {r.label} is the {r.ftype} part ({((r.splitShare ?? 0) * 100).toFixed(1)}% by kg) of {r.id}, split by the sub group of its invoice lines.
+          {r.label} is the {r.ftype} part ({((r.splitShare ?? 0) * 100).toFixed(1)}% by kg) of {r.id}, split by the sub group of its invoice lines;
+          its duty and values are the same share of the line&apos;s.
           The fields above apply to the whole line.
         </div>
       )}
@@ -542,6 +546,7 @@ function CusdocBox({ line: r, doc: d }: { line: TiepLine; doc: Cusdoc | null }) 
   const { lines, exts, cdIndex, perm, reload } = useTiep();
   const can = perm.register.edit;
   const [busy, setBusy] = useState(false);
+  const feedRead = useFeedInvoiceRead(reload);
 
   // Whole (unsplit) import lines by key, for the assignment of invoice lines.
   const regOf = useMemo(() => {
@@ -575,6 +580,17 @@ function CusdocBox({ line: r, doc: d }: { line: TiepLine; doc: Cusdoc | null }) 
       await attachCusdocFiles(supabase, company.id, user.id, d, { cusdec: r.cusdec, year: y ? +y : null, regKeys, supplier: r.sup, hs: r.hs }, up);
       flash(`Invoice attached under ${r.cusdec}.`);
       await reload();
+      // A fish feed invoice: read its items, quantities and values for review against the item map.
+      const pdf = fs.findIndex((f) => /pdf/i.test(f.type) || /\.pdf$/i.test(f.name));
+      if (r.grp === "Fish Feed" && pdf >= 0) {
+        const regQty = lines.filter((x) => regKeys.includes(x.splitOf || x.key)).reduce((a, x) => a + x.qty, 0);
+        await feedRead.read(
+          { cusdec: r.cusdec, year: y ? +y : null, regKeys, hs: r.hs, regQty, uom: r.uom },
+          new Uint8Array(await fs[pdf].arrayBuffer()),
+          { path: up[pdf].path, name: up[pdf].name },
+          { supplier: r.sup, loud: true },
+        );
+      }
     } catch (e) {
       flash("Could not attach: " + (e instanceof Error ? e.message : String(e)), true);
     } finally {
@@ -591,10 +607,54 @@ function CusdocBox({ line: r, doc: d }: { line: TiepLine; doc: Cusdoc | null }) 
     inp.click();
   }
 
+  async function setValue(i: number, v: number) {
+    if (!d) return;
+    setBusy(true);
+    try {
+      const nl = d.lines.map((l, j) => {
+        if (j !== i) return l;
+        const o = { ...l };
+        if (v > 0) o.value = v;
+        else delete o.value;
+        return o;
+      });
+      await saveCusdocLines(supabase, user.id, d.id, nl);
+      flash(`Value of ${d.lines[i].product} saved.`);
+      await reload();
+    } catch (e) {
+      flash("Could not save: " + (e instanceof Error ? e.message : String(e)), true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function setSg(i: number, v: string) {
     if (!d) return;
     setBusy(true);
     try {
+      // An item not on the fish feed item map: the choice goes to the map, for this and every later invoice.
+      if (v && company && !fmSg(cdIndex, d, d.lines[i])) {
+        const item = normItem(d.lines[i].product);
+        const { error } = await supabase.from("tiep_feedmap").upsert(
+          {
+            company_id: company.id,
+            key: fmKey(d.supplier, item),
+            item,
+            supplier: d.supplier ?? "",
+            sg: v,
+            src: `invoice under ${d.cusdec}`,
+            updated_at: new Date().toISOString(),
+            updated_by: user.id,
+          },
+          { onConflict: "company_id,key" },
+        );
+        if (!error) {
+          flash(`${item} added to the fish feed item map as ${v}.`);
+          await reload();
+          return;
+        }
+        flash(`Saved for this line only: the item map could not be updated (${error.message}).`, true);
+      }
       const nl = d.lines.map((l, j) => {
         if (j !== i) return l;
         const o = { ...l };
@@ -636,6 +696,15 @@ function CusdocBox({ line: r, doc: d }: { line: TiepLine; doc: Cusdoc | null }) 
     return x ? (x.splitOf ? x.id : x.label) : k;
   };
   const split = d ? lines.filter((x) => x.splitOf && keys.includes(x.splitOf)) : [];
+  const unmapped = d
+    ? [
+        ...new Set(
+          d.lines
+            .filter((l, i) => regOf.get(owner[i])?.grp === "Fish Feed" && !fmSg(cdIndex, d, l) && !(FEED_TYPES as readonly string[]).includes(fk(l.sg)))
+            .map((l) => normItem(l.product)),
+        ),
+      ]
+    : [];
   const regQty = lines.filter((x) => keys.includes(x.splitOf || x.key)).reduce((a, x) => a + x.qty, 0);
 
   return (
@@ -657,6 +726,12 @@ function CusdocBox({ line: r, doc: d }: { line: TiepLine; doc: Cusdoc | null }) 
             {d.hs && ` · HS ${d.hs}`}
           </div>
           {d.check && <div className={"text-[12px] mb-1.5 " + (d.status === "match" ? "text-good" : "text-warn")}>{d.check}</div>}
+          {unmapped.length > 0 && (
+            <div className="msg msg-err text-[12px] my-1" role="alert">
+              Not on the fish feed item map: {unmapped.join(", ")}.{" "}
+              {can ? "Choose the sub group below; it is saved to the item map for later invoices." : "Ask someone with Import Register edit access to map it."}
+            </div>
+          )}
           {d.lines.length > 0 && (
             <table className="tbl w-auto min-w-[520px] my-1">
               <thead>
@@ -664,6 +739,7 @@ function CusdocBox({ line: r, doc: d }: { line: TiepLine; doc: Cusdoc | null }) 
                   <th>Product on invoice</th>
                   <th className="num">Quantity</th>
                   <th>Unit</th>
+                  <th className="num">Value</th>
                   {multi && <th>Import line</th>}
                   {feed && <th>Sub group</th>}
                   <th>Note</th>
@@ -681,6 +757,26 @@ function CusdocBox({ line: r, doc: d }: { line: TiepLine; doc: Cusdoc | null }) 
                       <td className="whitespace-normal">{l.product}</td>
                       <td className="num">{fq(Number(l.qty) || 0)}</td>
                       <td>{l.unit}</td>
+                      <td className="num">
+                        {can && feed ? (
+                          <input
+                            className="control py-0.5 w-[100px] text-right text-[12.5px]"
+                            inputMode="decimal"
+                            key={`v${i}-${l.value ?? ""}`}
+                            defaultValue={l.value ?? ""}
+                            disabled={busy}
+                            aria-label={`Value of ${l.product}`}
+                            onBlur={(e) => {
+                              const v = Number(e.target.value.replace(/[^\d.]/g, "")) || 0;
+                              if (v !== (Number(l.value) || 0)) void setValue(i, v);
+                            }}
+                          />
+                        ) : l.value ? (
+                          fq(Number(l.value))
+                        ) : (
+                          ""
+                        )}
+                      </td>
                       {multi && <td className="font-mono">{owner[i] ? labelOf(owner[i]) : ""}</td>}
                       {feed && (
                         <td>
@@ -697,7 +793,7 @@ function CusdocBox({ line: r, doc: d }: { line: TiepLine; doc: Cusdoc | null }) 
                                   <option value="">{(mp ? "Item map: " : "Default: ") + (mp || defOf(i))}</option>
                                   {FEED_TYPES.map((t) => (
                                     <option key={t} value={t}>
-                                      {t} (this line only)
+                                      {t} {mp || own ? "(this line only)" : "(adds to item map)"}
                                     </option>
                                   ))}
                                 </select>
@@ -729,6 +825,7 @@ function CusdocBox({ line: r, doc: d }: { line: TiepLine; doc: Cusdoc | null }) 
                     <td className="num">
                       <b>{fq(d.total_kg)}</b>
                     </td>
+                    <td className="num">{d.lines.some((l) => l.value) ? <b>{fq(d.lines.reduce((a, l) => a + (Number(l.value) || 0), 0))}</b> : ""}</td>
                     <td colSpan={2 + (multi ? 1 : 0) + (feed ? 1 : 0)} className="text-muted">
                       Register: {n2(regQty)} {r.uom}
                     </td>
@@ -758,10 +855,12 @@ function CusdocBox({ line: r, doc: d }: { line: TiepLine; doc: Cusdoc | null }) 
           </button>
         ))}
         {can && (
-          <button className="btn py-0 px-2 text-[12px]" type="button" disabled={busy} onClick={pick}>
+          <button className="btn py-0 px-2 text-[12px]" type="button" disabled={busy || !!feedRead.reading} onClick={pick}>
             {busy ? "Working…" : "Attach invoice"}
           </button>
         )}
+        {feedRead.reading && <span className="text-muted text-[12px]">{feedRead.reading}</span>}
+        {feedRead.dialog}
       </div>
     </div>
   );

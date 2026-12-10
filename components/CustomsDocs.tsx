@@ -90,7 +90,12 @@ interface HeldDoc {
  * customs declaration. `cells(entry)` gives the document table cells of a row; `input` is the hidden file picker
  * to render once. `onChanged` runs after a file is kept or removed.
  */
-export function useCustomsDocs(direction: ReconDirection, onChanged: () => void | Promise<void>) {
+export function useCustomsDocs(
+  direction: ReconDirection,
+  onChanged: () => void | Promise<void>,
+  /** Called after a file is kept (e.g. to read a commercial invoice). */
+  onUploaded?: (entry: CustomsEntry, kind: CustomsDocKind, file: File, path: string) => void | Promise<void>,
+) {
   const { supabase, company, perm, flash } = useApp();
   const p = customsPerm(perm, direction);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -105,9 +110,10 @@ export function useCustomsDocs(direction: ReconDirection, onChanged: () => void 
     if (!file || !t || !company) return;
     setBusyId(t.entry.id);
     try {
-      await uploadCustomsDocument(supabase, company.id, direction, t.entry, t.kind, file);
+      const path = await uploadCustomsDocument(supabase, company.id, direction, t.entry, t.kind, file);
       flash(`${labelOf(t.kind)} for CusDec ${t.entry.cusdec_no} kept.`);
       await onChanged();
+      if (onUploaded) await onUploaded(t.entry, t.kind, file, path);
     } catch (err) {
       flash("Could not upload: " + (err instanceof Error ? err.message : String(err)), true);
     }

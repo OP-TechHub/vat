@@ -17,6 +17,8 @@ export interface ReadLine {
   product: string;
   qty: number;
   unit: string;
+  /** Line amount in the invoice currency (the Amount / Value column), when read. */
+  value?: number;
   note?: string;
 }
 
@@ -31,6 +33,8 @@ export interface FeedInvoiceRead {
   known: number;
   /** Net weight printed on the invoice, in kg (0 when none was found): the lines should add up to it. */
   invoiceKg: number;
+  /** Lines with an amount read. */
+  valued: number;
 }
 
 /** Suppliers on the item map and how their name shows on an invoice. Order matters: the first match wins. */
@@ -173,7 +177,7 @@ export function toLines(items: TextItem[]): Line[] {
   return out;
 }
 
-type ColKind = "mt" | "kg" | "count" | "qty" | "size";
+type ColKind = "mt" | "kg" | "count" | "qty" | "size" | "amount";
 interface Col {
   x0: number;
   x1: number;
@@ -224,7 +228,10 @@ export function headerCols(lines: Line[]): { cols: Col[]; y: number } {
       .join(" ")
       .toLowerCase();
     const kind: ColKind | null =
-      /rate|price|amount|value|usd|eur|pack|size|\/\s*bag|per\s*bag/.test(t)
+      /amount|\bvalue\b|line\s*total|total\s*(usd|us\$|eur|price)/.test(t) &&
+      !/unit|rate|\bper\b|\/\s*(kg|mt|bag|ton)|pack|size/.test(t)
+        ? "amount"
+        : /rate|price|amount|value|usd|eur|pack|size|\/\s*bag|per\s*bag/.test(t)
         ? "size"
         : /\bmts?\b|metric|tonnes?|\bton\b/.test(t)
           ? "mt"
@@ -279,8 +286,11 @@ function quantity(
   cols: Col[],
   sizeText: string,
   near: Line[] = [],
-): { qty: number; unit: string; note?: string } | null {
+): { qty: number; unit: string; note?: string; value?: number } | null {
   const fromBags = (n: number) => bagsToKg(n, sizeText);
+  let value: number | undefined;
+  const withValue = <T extends object>(r: T) =>
+    value ? { ...r, value } : r;
 
   // 1. The table's columns: per column the figure nearest it, on the product line or else a line just above / below.
   if (cols.length) {
@@ -306,16 +316,20 @@ function quantity(
       return found;
     };
     let found = pick(extra ? [l, extra] : [l]);
-    if (!RANK.some((k) => found[k])) found = pick(near);
+    value = found.amount?.v;
+    if (!RANK.some((k) => found[k])) {
+      found = pick(near);
+      value ??= found.amount?.v;
+    }
     if (found.mt)
-      return {
+      return withValue({
         qty: +(found.mt.v * 1000).toFixed(3),
         unit: "kg",
         note: `${found.mt.v} MT`,
-      };
-    if (found.kg) return { qty: found.kg.v, unit: "kg" };
-    if (found.count) return fromBags(found.count.v);
-    if (found.qty) return { qty: found.qty.v, unit: "kg" };
+      });
+    if (found.kg) return withValue({ qty: found.kg.v, unit: "kg" });
+    if (found.count) return withValue(fromBags(found.count.v));
+    if (found.qty) return withValue({ qty: found.qty.v, unit: "kg" });
   }
   // 2. Figures with their unit in the line ("12,000 KGS", "480 bags"); a bag size ("20 kg bag") is not a quantity.
   // The pack size in a product's name ("Ori One 1.5 kg") is not its quantity.
@@ -336,13 +350,13 @@ function quantity(
   ]
     .map((m) => parseFloat(m[1]))
     .filter((v) => !own.has(v));
-  if (kgs.length) return { qty: Math.max(...kgs), unit: "kg" };
+  if (kgs.length) return withValue({ qty: Math.max(...kgs), unit: "kg" });
   const bags = [
     ...text.matchAll(
       /(\d+(?:\.\d+)?)\s*(?:bags?|ctns?|cartons?|tins?|cans?|pails?|buckets?|boxes)\b/gi,
     ),
   ].map((m) => parseFloat(m[1]));
-  if (bags.length) return fromBags(Math.max(...bags));
+  if (bags.length) return withValue(fromBags(Math.max(...bags)));
   return null;
 }
 
@@ -495,6 +509,7 @@ export function readFeedInvoice(
           qty: q?.qty ?? 0,
           unit: q?.unit ?? "",
           note: q ? q.note : "Quantity not read: check it on the invoice",
+          ...(q?.value ? { value: q.value } : {}),
           sup: hit.supplier,
         });
         continue;
@@ -526,6 +541,7 @@ export function readFeedInvoice(
           qty: q.qty,
           unit: q.unit,
           note: ["Not on the item map yet", q.note].filter(Boolean).join("; "),
+          ...(q.value ? { value: q.value } : {}),
         });
       }
     }
@@ -603,9 +619,26 @@ export function readFeedInvoice(
         ? sups[0]
         : supplierOf(fallbackSupplier) || fallbackSupplier;
   }
-  const lines2: ReadLine[] = out.map(({ product, qty, unit, note }) =>
-    note ? { product, qty, unit, note } : { product, qty, unit },
-  );
+  // Amounts that cannot be right are dropped: the same amount on lines of different quantity, or a price per
+  // unit far from the invoice's other lines (an amount read off the wrong row or column).
+  const vals = out.filter((x) => x.value && x.qty);
+  const per = vals.map((x) => x.value! / x.qty).sort((a, b) => a - b);
+  const med = per.length ? per[Math.floor(per.length / 2)] : 0;
+  out = out.map((x) => {
+    if (!x.value) return x;
+    const twin = vals.some((y) => y !== x && y.value === x.value && y.qty !== x.qty);
+    const r = x.qty ? x.value / x.qty / med : 1;
+    if (!twin && (vals.length < 2 || (r >= 0.25 && r <= 4))) return x;
+    const { value: _v, ...rest } = x;
+    void _v;
+    return rest;
+  });
+  const lines2: ReadLine[] = out.map(({ product, qty, unit, note, value }) => {
+    const r: ReadLine = { product, qty, unit };
+    if (value) r.value = value;
+    if (note) r.note = note;
+    return r;
+  });
   return {
     supplier,
     invNo,
@@ -616,6 +649,7 @@ export function readFeedInvoice(
       .toFixed(3),
     known: out.filter((x) => x.sup).length,
     invoiceKg,
+    valued: lines2.filter((x) => x.value).length,
   };
 }
 
@@ -670,6 +704,10 @@ function sequence(
     }
   }
   const order = out.map((_, i) => i).sort((a, b) => rowY[b] - rowY[a]);
+  // Amounts down the page, one per product row, when the row reading missed some.
+  const amts = figs.filter((f) => f.kind === "amount").sort((a, b) => b.y - a.y);
+  if (amts.length === out.length && out.some((x) => !x.value))
+    order.forEach((oi, k) => (out[oi] = { ...out[oi], value: amts[k].v }));
   for (const kind of RANK) {
     const col = figs.filter((f) => f.kind === kind).sort((a, b) => b.y - a.y);
     if (!col.length) continue;

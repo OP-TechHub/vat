@@ -7,7 +7,8 @@ import { FEED_TYPES, HNF, MFF, cdAssign, downloadCsv, fk, fmKey, lineKg, normIte
 import type { Cusdoc } from "@/lib/tiep/model";
 import { BUCKET } from "@/lib/documents";
 import { saveCusdocRead } from "@/lib/tiep/actions";
-import { readFeedInvoice } from "@/lib/tiep/feedInvoice";
+import type { readFeedInvoice } from "@/lib/tiep/feedInvoice";
+import { readInvoicePdf, readStatus } from "@/lib/tiep/invoiceRead";
 
 const fx = (v: number, d: number) => v.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
 const entNo = (s: string) => Number(String(s).replace(/\D/g, "")) || 0;
@@ -77,7 +78,6 @@ export default function TiepFeedMapView() {
     if (!company || !list.length) return;
     setBusy(true);
     setResults([]);
-    const [{ extractTextLayer }, { ocrPdfToTextItems }] = await Promise.all([import("@/lib/pdfText"), import("@/lib/ocr")]);
     const known = feedmap.map((f) => ({ item: f.item, supplier: f.supplier }));
     const out: { cusdec: string; text: string; ok: boolean }[] = [];
     for (let n = 0; n < list.length; n++) {
@@ -90,14 +90,10 @@ export default function TiepFeedMapView() {
         for (const f of t.files) {
           const { data, error } = await supabase.storage.from(BUCKET).download(f.path);
           if (error || !data) throw new Error(error?.message ?? "Could not download " + f.name + ".");
-          if (!/pdf/i.test(data.type) && !/\.pdf$/i.test(f.path)) continue;
-          const bytes = new Uint8Array(await data.arrayBuffer());
-          let items = (await extractTextLayer(bytes)).items;
-          if (items.length < 20) {
-            setReading(`Reading ${n + 1} of ${list.length}: ${tag}, ${f.name} (scanned, OCR)…`);
-            items = await ocrPdfToTextItems(bytes, (p) => setReading(`Reading ${n + 1} of ${list.length}: ${tag}, ${f.name} (OCR page ${p.page} of ${p.pages})…`));
-          }
-          const x = readFeedInvoice(items, known, t.sup);
+          const x = await readInvoicePdf(new Uint8Array(await data.arrayBuffer()), known, t.sup, (s) =>
+            setReading(`Reading ${n + 1} of ${list.length}: ${tag}, ${f.name} (${s})`),
+          );
+          if (!x) continue;
           if (!r || x.lines.length) {
             r = x;
             file = f;
@@ -105,20 +101,7 @@ export default function TiepFeedMapView() {
           if (x.lines.length) break;
         }
         if (!r) throw new Error("None of the documents is a PDF: attach the invoice as a PDF to read it.");
-        const kgReg = /kg|kilo/i.test(t.uom) ? t.qty : 0;
-        const agrees = (a: number, b: number) => !!a && !!b && Math.abs(a - b) <= Math.max(1, b * 0.005);
-        const status: "match" | "check" | "missing" = !r.lines.length
-          ? "missing"
-          : r.known === r.lines.length && (kgReg ? agrees(r.totalKg, kgReg) : agrees(r.totalKg, r.invoiceKg))
-            ? "match"
-            : "check";
-        const check = !r.lines.length
-          ? `No fish feed lines could be read from ${t.files.map((f) => f.name).join(", ")}.`
-          : `Read from ${file.name}: ${r.lines.length} line${r.lines.length === 1 ? "" : "s"}, ${fx(r.totalKg, r.totalKg % 1 ? 2 : 0)} kg` +
-            (r.invoiceKg ? `; invoice net weight ${fx(r.invoiceKg, r.invoiceKg % 1 ? 2 : 0)} kg` : "") +
-            (kgReg ? `; register ${fx(kgReg, kgReg % 1 ? 2 : 0)} ${t.uom}` : "") +
-            (r.known < r.lines.length ? `; ${r.lines.length - r.known} not on the item map` : "") +
-            (status === "match" ? " (agrees)." : ": check against the invoice.");
+        const { status, check } = readStatus(r, { fileName: file.name, regQty: t.qty, uom: t.uom, tried: t.files.map((f) => f.name) });
         await saveCusdocRead(
           supabase,
           company.id,
