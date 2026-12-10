@@ -28,6 +28,7 @@ import {
   NO_ACCESS,
   moduleDef,
   moduleOfPath,
+  navTabs,
   permMap,
   tabOfPath,
   tabsOf,
@@ -131,6 +132,9 @@ export default function AppShell({
   const currentModule = moduleOfPath(pathname);
   // The VAT year data is only needed inside the VAT module; other modules load their own.
   const inVat = currentModule === "vat";
+  // Registers shows the Import Register (the import customs entries) and works by tax year too.
+  const inRegisters = currentModule === "registers";
+  const byYear = inVat || inRegisters;
 
   const [ready, setReady] = useState(false);
   const [companyId, setCompanyId] = useState<string>(companies[0]?.id ?? "");
@@ -206,11 +210,14 @@ export default function AppShell({
             loadScheduleLines(supabase, companyId, year),
             loadReturns(supabase, companyId, year),
             optional(loadExportSales(supabase, companyId, year), "0004_export_sales.sql"),
-            optional(loadCustomsEntries(supabase, "import", companyId), "0008_customs_entries.sql"),
           ])
         : null;
-      const [vat, mods, access] = await Promise.all([
+      const importsData = byYear
+        ? optional(loadCustomsEntries(supabase, "import", companyId), "0008_customs_entries.sql")
+        : null;
+      const [vat, importEntries, mods, access] = await Promise.all([
         vatData,
+        importsData,
         // Before 0023 there were no modules: the app was VAT only.
         loadModules(supabase, companyId).catch((e: unknown) => {
           if (isMissingTable(e)) {
@@ -228,9 +235,13 @@ export default function AppShell({
         }),
       ]);
       if (id !== reqId.current) return;
-      if (vat) {
-        const [invoices, schedule, returns, exports, importEntries] = vat;
-        setData({ invoices, schedule, returns, exports, importEntries });
+      if (vat || importEntries) {
+        setData((d) => {
+          const next = { ...d };
+          if (vat) [next.invoices, next.schedule, next.returns, next.exports] = vat;
+          if (importEntries) next.importEntries = importEntries;
+          return next;
+        });
       }
       setEnabledModules(mods);
       setRole(access.role);
@@ -245,7 +256,7 @@ export default function AppShell({
     } finally {
       if (id === reqId.current) setLoading(false);
     }
-  }, [supabase, companyId, year, user.id, inVat]);
+  }, [supabase, companyId, year, user.id, inVat, byYear]);
 
   useEffect(() => {
     if (ready) void reload();
@@ -257,7 +268,11 @@ export default function AppShell({
   }, [pathname]);
 
   const patchInvoice = useCallback((inv: Invoice) => {
-    setData((d) => ({ ...d, invoices: d.invoices.map((x) => (x.id === inv.id ? inv : x)) }));
+    // Replaces the invoice, or adds it (an invoice of another year now claimed in this one).
+    setData((d) => ({
+      ...d,
+      invoices: d.invoices.some((x) => x.id === inv.id) ? d.invoices.map((x) => (x.id === inv.id ? inv : x)) : [...d.invoices, inv],
+    }));
   }, []);
   const patchScheduleLine = useCallback((line: ScheduleLine) => {
     setData((d) => ({ ...d, schedule: d.schedule.map((x) => (x.id === line.id ? line : x)) }));
@@ -281,7 +296,7 @@ export default function AppShell({
   const perm = useCallback((tab: TabKey) => perms[tab] ?? NO_ACCESS, [perms]);
   const modules = useMemo(() => visibleModules(enabledModules, perms), [enabledModules, perms]);
   const firstTabOf = (m: ModuleKey) => tabsOf(m).find((t) => perms[t.key].view);
-  const moduleTabs = currentModule ? tabsOf(currentModule).filter((t) => perms[t.key].view) : [];
+  const moduleTabs = currentModule ? navTabs(currentModule, perms) : [];
   const currentTab = tabOfPath(pathname);
   const moduleOff = !loading && !!company && currentModule != null && !enabledModules.includes(currentModule);
   const blocked = !loading && !!company && !moduleOff && currentTab != null && !perms[currentTab].view;
@@ -378,22 +393,22 @@ export default function AppShell({
                 {!companies.length && <option value="">No companies</option>}
               </select>
             </label>
+            {byYear && (
+              <label className="field">
+                Tax year
+                <select className="control" value={year} onChange={(e) => setYear(+e.target.value)}>
+                  {years.map((y) => (
+                    <option key={y} value={y}>
+                      {yearLabel(y)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             {inVat && (
-              <>
-                <label className="field">
-                  Tax year
-                  <select className="control" value={year} onChange={(e) => setYear(+e.target.value)}>
-                    {years.map((y) => (
-                      <option key={y} value={y}>
-                        {yearLabel(y)}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <button className="btn" type="button" onClick={exportExcel} disabled={loading || !company}>
-                  Export to Excel
-                </button>
-              </>
+              <button className="btn" type="button" onClick={exportExcel} disabled={loading || !company}>
+                Export to Excel
+              </button>
             )}
             <form action="/auth/signout" method="post" className="flex flex-col gap-1 items-end">
               <span className="text-xs text-muted truncate max-w-[200px]" title={user.email}>
@@ -430,7 +445,7 @@ export default function AppShell({
         {currentModule && moduleTabs.length > 0 && !moduleOff && (
           <nav className="flex flex-wrap gap-1 border-b border-line -mt-2" aria-label={`${moduleDef(currentModule).label} tabs`}>
             {moduleTabs.map((t) => (
-              <Link key={t.href} href={t.href} className="tab" aria-current={here(t.href) ? "page" : undefined}>
+              <Link key={t.key} href={t.href} className="tab" aria-current={here(t.base) ? "page" : undefined}>
                 {t.label}
               </Link>
             ))}

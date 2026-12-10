@@ -18,3 +18,10 @@ custom/
 
 # OCR language model downloaded by tesseract.js when tests run under Node
 *.traineddata
+
+# Data exported from the TIEP app for the one-time move (business data, never committed)
+/migration/
+/TIEP_migration_pack_*/
+
+# Supplier invoices kept locally to tune the invoice reader; never commit
+/sample_invoices/

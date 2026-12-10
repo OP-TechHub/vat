@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
+import Link from "next/link";
 import { useApp } from "./AppShell";
 import CustomsUpload from "./CustomsUpload";
 import CellInput, { EditSwitch, parseCellNumber } from "./CellInput";
@@ -18,6 +19,8 @@ import { fmt, mLabel, sum } from "@/lib/format";
 import { CUSTOMS_DOC_KINDS } from "@/lib/customsDocs";
 import { customsEntryMonth } from "@/lib/matchDocuments";
 import { updateCustomsEntry } from "@/lib/data";
+import { lineKey } from "@/lib/tiep/model";
+import { useFeedInvoiceRead } from "./tiep/useFeedInvoiceRead";
 import type { CustomsEditable, CustomsEntry } from "@/lib/types";
 
 const UNDATED = "undated";
@@ -80,12 +83,47 @@ const qty = (n: number | null | undefined) =>
  * grouped by CusDec month within the selected tax year, with the stored CusDec file. Entries come
  * from the CusDec PDF / spreadsheet upload above the table.
  */
-export default function ImportsView() {
-  const { supabase, company, months, data, loading, perm, reload, flash } = useApp();
-  const p = perm("imports");
+/**
+ * The Import Register: import customs entries (CusDec item lines). Registers › Import Register is where they
+ * are uploaded; VAT › Import Register shows the same lines for the VAT work and links to Registers to upload.
+ */
+export default function ImportsView({ mode = "vat" }: { mode?: "vat" | "registers" }) {
+  const { supabase, company, months, data, loading, perm, reload, flash, enabledModules } = useApp();
+  const p = perm(mode === "registers" ? "reg_imports" : "imports");
+  const canUploadInRegisters = enabledModules.includes("registers") && perm("reg_imports").upload;
   // CusDec, commercial invoice, other documents and all documents of each declaration, shared by its item lines.
-  const docs = useCustomsDocs("import", reload);
   const entries = data.importEntries;
+  // Registers, with TIEP on: a commercial invoice (or all-documents bundle) is read for fish feed lines as it is
+  // kept, and the lines are shown for review with their sub group from the fish feed item map.
+  const feedRead = useFeedInvoiceRead(reload);
+  const readFeed = mode === "registers" && enabledModules.includes("tiep");
+  const docs = useCustomsDocs(
+    "import",
+    reload,
+    readFeed
+      ? async (entry, kind, file, path) => {
+          if (kind !== "invoice" && kind !== "all") return;
+          const cd = (c: string) => c.replace(/\s+/g, "").toLowerCase();
+          const y = (entry.cusdec_date ?? "").slice(0, 4);
+          const same = entries.filter((e) => cd(e.cusdec_no) === cd(entry.cusdec_no) && (e.cusdec_date ?? "").slice(0, 4) === y);
+          const feed = same.some((e) => /feed/i.test(e.description ?? "") || /^2309/.test((e.hs_code ?? "").replace(/\D/g, "")));
+          const kg = same.filter((e) => /kg|kilo/i.test(e.uom ?? ""));
+          await feedRead.read(
+            {
+              cusdec: entry.cusdec_no,
+              year: y ? +y : null,
+              regKeys: same.map((e) => lineKey(e.cusdec_no, e.invoice_no, e.item_no)),
+              hs: entry.hs_code ?? "",
+              regQty: sum(kg, (e) => e.quantity ?? 0),
+              uom: kg.length ? (kg[0].uom ?? "KGM") : "",
+            },
+            new Uint8Array(await file.arrayBuffer()),
+            { path, name: file.name },
+            { supplier: entry.party ?? "", loud: feed && kind === "invoice" },
+          );
+        }
+      : undefined,
+  );
 
   // With edit permission users may correct the uploaded data in place; the switch keeps the register read-only otherwise.
   const [editOn, setEditOn] = useState(false);
@@ -285,7 +323,24 @@ export default function ImportsView() {
 
   return (
     <>
-      {p.upload && <CustomsUpload direction="import" entries={entries} />}
+      {feedRead.reading && (
+        <div className="msg sticky top-0 z-10" role="status">
+          {feedRead.reading}
+        </div>
+      )}
+      {mode === "registers" ? (
+        p.upload && <CustomsUpload direction="import" entries={entries} />
+      ) : (
+        canUploadInRegisters && (
+          <div className="note">
+            CusDecs are uploaded in{" "}
+            <Link href="/registers/imports" className="underline">
+              Registers › Import Register
+            </Link>
+            ; they show here as soon as they are saved.
+          </div>
+        )
+      )}
 
       <div className="bar">
         <label className="field">
@@ -341,6 +396,7 @@ export default function ImportsView() {
       </div>
 
       {docs.input}
+      {feedRead.dialog}
 
       <div className="scroll">
         <table className="tbl">
@@ -445,6 +501,8 @@ export default function ImportsView() {
         fields by hand and use “Mark complete”. Filter the To complete column with “yes” to list them.
         {p.edit &&
           " With edit permission the uploaded data can be corrected with “Edit uploaded data”: every column of every item line, with a declaration column (CusDec, date, month, invoice, supplier, currency, rate, invoice value) saved to all lines of its CusDec. Uploading that CusDec again replaces the corrections."}
+        {readFeed &&
+          " A supplier commercial invoice uploaded for a fish feed CusDec (Commercial Invoice or All documents) is read for its fish feed items, quantities and values and shown for review with the sub group from TIEP › Settings › Fish feed item mapping; items not on the map are flagged, and the sub group chosen for them is added to the map for later invoices. A CusDec with both Marine and Hatchery and Nursery feed is split into two lines in the TIEP Import Register and By Customs Entry, with the duty shared by quantity."}
       </div>
     </>
   );

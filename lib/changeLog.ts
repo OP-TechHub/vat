@@ -5,7 +5,7 @@
 import type { Db } from "./supabase/schema";
 import { DOC_LABEL } from "./documents";
 import { mLabel, monthKey } from "./format";
-import { TABS, moduleDef } from "./permissions";
+import { TABS, moduleDef, tabTitle } from "./permissions";
 import { periodLabel } from "./submissions";
 import type { DocumentKind } from "./types";
 
@@ -63,10 +63,13 @@ export const PAGE_SIZE = 100;
 /** Tab names, including Members, which has no entry in TABS. */
 export function tabLabel(tab: string): string {
   if (tab === "members") return "Members";
+  // Entries logged before TIEP Status and Settings had per-sub-tab permissions (migration 0027).
+  if (tab === "tiep_status") return "TIEP › TIEP Status";
+  if (tab === "tiep_settings") return "TIEP › Settings";
   const t = TABS.find((x) => x.key === tab);
   if (!t) return tab;
   // Registers and TIEP reuse VAT tab names (Import Register), so name their module too.
-  return t.module === "vat" ? t.label : `${moduleDef(t.module).label} › ${t.label}`;
+  return t.module === "vat" ? t.label : `${moduleDef(t.module).label} › ${tabTitle(t)}`;
 }
 
 export const LOG_TABS: string[] = [...TABS.filter((t) => t.actions.length > 0).map((t) => t.key as string), "members"];
@@ -159,6 +162,22 @@ export function rowLabel(r: ChangeRow): string {
       return `IRD status ${month(x.return_month)}`;
     case "schedule_submissions":
       return `Schedule submissions ${x.period_code} (${periodLabel(String(x.period_code))})`;
+    case "sales_invoices":
+      return `${x.type} sales invoice ${x.invoice_no}`;
+    case "sales_invoice_lines":
+      return `${x.type} sales line ${x.line_no}${x.item_code ? ` (${x.item_code})` : ""}`;
+    case "tiep_import_ext":
+      return `TIEP line ${x.legacy_id ?? `${x.cusdec_no} item ${x.item_no}`}`;
+    case "tiep_cancellations":
+      return `Cancellation ${x.ref} · CusDec ${x.cusdec_no} item ${x.item_no}`;
+    case "tiep_batches":
+      return `Local-sales batch ${x.name}`;
+    case "tiep_standards":
+      return `Conversion standard ${x.short ?? x.name}`;
+    case "tiep_skumap":
+      return `TIEP item master: ${x.code ? x.code + " " : ""}${x.item}`;
+    case "tiep_settings":
+      return "TIEP settings";
     case "company_members":
       return `Member ${r.subject_email ?? x.user_id}`;
     case "company_member_permissions":
