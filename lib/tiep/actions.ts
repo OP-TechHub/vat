@@ -83,8 +83,14 @@ export async function saveCusdocRead(
   const now = new Date().toISOString();
   const src = "commercial invoice (Import Register)";
   if (existing) {
+    // Keep what was set by hand on a line of the same product: its sub group, and a value the new read did not give.
     const own = new Map(existing.lines.filter((l) => l.sg).map((l) => [l.product, l.sg]));
-    const lines = read.lines.map((l) => (own.has(l.product) ? { ...l, sg: own.get(l.product) } : l));
+    const val = new Map(existing.lines.filter((l) => l.value).map((l) => [l.product, l.value]));
+    const lines = read.lines.map((l) => ({
+      ...l,
+      ...(own.has(l.product) ? { sg: own.get(l.product) } : {}),
+      ...(!l.value && val.has(l.product) ? { value: val.get(l.product) } : {}),
+    }));
     const files = (existing.files ?? []).some((f) => f.path === file.path) ? existing.files : [...(existing.files ?? []), { ...file, at: now, src }];
     const { error } = await sb
       .from("tiep_cusdocs")

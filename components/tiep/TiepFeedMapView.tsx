@@ -72,6 +72,7 @@ export default function TiepFeedMapView() {
     return [...g.values()];
   }, [lines, entries, cusdocs]);
   const toRead = targets.filter((t) => t.files.length && !(t.doc?.lines ?? []).length);
+  const withFiles = targets.filter((t) => t.files.length);
   const noInvoice = targets.filter((t) => !t.files.length && !(t.doc?.lines ?? []).length).length;
 
   async function readInvoices(list: typeof targets) {
@@ -101,6 +102,10 @@ export default function TiepFeedMapView() {
           if (x.lines.length) break;
         }
         if (!r) throw new Error("None of the documents is a PDF: attach the invoice as a PDF to read it.");
+        if (!r.lines.length && (t.doc?.lines ?? []).length) {
+          out.push({ cusdec: tag, text: `No lines found this time: the ${t.doc!.lines.length} line(s) already held are kept.`, ok: false });
+          continue;
+        }
         const { status, check } = readStatus(r, { fileName: file.name, regQty: t.qty, uom: t.uom, tried: t.files.map((f) => f.name) });
         await saveCusdocRead(
           supabase,
@@ -240,6 +245,20 @@ export default function TiepFeedMapView() {
             onClick={() => void readInvoices(toRead)}
           >
             {toRead.length ? `Read commercial invoices (${toRead.length})` : "Commercial invoices read"}
+          </button>
+        )}
+        {perm.register.edit && withFiles.length > 0 && (
+          <button
+            className="btn"
+            type="button"
+            disabled={busy}
+            title="Read every commercial invoice held again, including those already read. Sub groups chosen per line and values typed in are kept."
+            onClick={() => {
+              if (window.confirm(`Read all ${withFiles.length} commercial invoices again? Lines already read are replaced by the new read; sub groups chosen per line and values typed in are kept. This can take a few minutes.`))
+                void readInvoices(withFiles);
+            }}
+          >
+            Re-read all ({withFiles.length})
           </button>
         )}
         {can && (
