@@ -4,6 +4,10 @@ import { useMemo, useState } from "react";
 import { useApp } from "../AppShell";
 import { useTiep } from "./TiepProvider";
 import { FEED_TYPES, HNF, MFF, cdAssign, downloadCsv, fk, fmKey, lineKg, normItem, toCsv, todayISO } from "@/lib/tiep/model";
+import type { Cusdoc } from "@/lib/tiep/model";
+import { BUCKET } from "@/lib/documents";
+import { saveCusdocRead } from "@/lib/tiep/actions";
+import { readFeedInvoice } from "@/lib/tiep/feedInvoice";
 
 const fx = (v: number, d: number) => v.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
 const entNo = (s: string) => Number(String(s).replace(/\D/g, "")) || 0;
@@ -27,11 +31,115 @@ interface FmItem {
 /** Settings › Fish feed item mapping: fish feed item (per supplier) → sub group. */
 export default function TiepFeedMapView() {
   const { supabase, company, user, flash } = useApp();
-  const { cusdocs, feedmap, lines, perm, reload, loading } = useTiep();
+  const { cusdocs, feedmap, lines, entries, perm, reload, loading } = useTiep();
   const can = perm.feedmap.edit;
   const [q, setQ] = useState("");
   const [show, setShow] = useState("");
   const [busy, setBusy] = useState(false);
+  const [reading, setReading] = useState("");
+  const [results, setResults] = useState<{ cusdec: string; text: string; ok: boolean }[]>([]);
+
+  // Fish feed CusDecs with a commercial invoice in the Import Register, and whether their invoice lines are read.
+  const targets = useMemo(() => {
+    const norm = (c: string) => c.replace(/\s+/g, "").toLowerCase();
+    type T = { cusdec: string; year: number | null; regKeys: Set<string>; sup: string; hs: string; qty: number; uom: string; files: { path: string; name: string }[]; doc: Cusdoc | null };
+    const g = new Map<string, T>();
+    for (const r of lines) {
+      if (r.grp !== "Fish Feed" || r.lineId === "Local") continue;
+      const y = (r.date ?? "").slice(0, 4);
+      const k = norm(r.cusdec) + "|" + y;
+      const t = g.get(k) ?? { cusdec: r.cusdec, year: y ? +y : null, regKeys: new Set<string>(), sup: r.sup, hs: r.hs, qty: 0, uom: r.uom, files: [], doc: null };
+      t.regKeys.add(r.splitOf || r.key);
+      t.qty += r.qty;
+      g.set(k, t);
+    }
+    // Documents to read, in order: the commercial invoice, the all-documents bundle, the other documents, then
+    // files attached under the CusDec in the TIEP Import Register. The first that gives fish feed lines is used.
+    const add = (t: T, path: string | null | undefined, name: string) => {
+      if (path && !t.files.some((f) => f.path === path)) t.files.push({ path, name });
+    };
+    const ents = entries.map((e) => ({ e, t: g.get(norm(e.cusdec_no) + "|" + (e.cusdec_date ?? "").slice(0, 4)) }));
+    for (const { e, t } of ents) if (t) add(t, e.invoice_doc_path, e.invoice_doc_name || "Commercial invoice");
+    for (const { e, t } of ents) if (t) add(t, e.all_doc_path, e.all_doc_name || "All documents");
+    for (const { e, t } of ents) if (t) add(t, e.other_doc_path, e.other_doc_name || "Other documents");
+    for (const d of cusdocs) {
+      const t = g.get(norm(d.cusdec) + "|" + (d.year ?? ""));
+      if (!t) continue;
+      t.doc = d;
+      for (const f of d.files ?? []) add(t, f.path, f.name);
+    }
+    return [...g.values()];
+  }, [lines, entries, cusdocs]);
+  const toRead = targets.filter((t) => t.files.length && !(t.doc?.lines ?? []).length);
+  const noInvoice = targets.filter((t) => !t.files.length && !(t.doc?.lines ?? []).length).length;
+
+  async function readInvoices(list: typeof targets) {
+    if (!company || !list.length) return;
+    setBusy(true);
+    setResults([]);
+    const [{ extractTextLayer }, { ocrPdfToTextItems }] = await Promise.all([import("@/lib/pdfText"), import("@/lib/ocr")]);
+    const known = feedmap.map((f) => ({ item: f.item, supplier: f.supplier }));
+    const out: { cusdec: string; text: string; ok: boolean }[] = [];
+    for (let n = 0; n < list.length; n++) {
+      const t = list[n];
+      const tag = `${t.cusdec}${t.year ? " (" + t.year + ")" : ""}`;
+      setReading(`Reading ${n + 1} of ${list.length}: ${tag}…`);
+      try {
+        let r: ReturnType<typeof readFeedInvoice> | null = null;
+        let file = t.files[0];
+        for (const f of t.files) {
+          const { data, error } = await supabase.storage.from(BUCKET).download(f.path);
+          if (error || !data) throw new Error(error?.message ?? "Could not download " + f.name + ".");
+          if (!/pdf/i.test(data.type) && !/\.pdf$/i.test(f.path)) continue;
+          const bytes = new Uint8Array(await data.arrayBuffer());
+          let items = (await extractTextLayer(bytes)).items;
+          if (items.length < 20) {
+            setReading(`Reading ${n + 1} of ${list.length}: ${tag}, ${f.name} (scanned, OCR)…`);
+            items = await ocrPdfToTextItems(bytes, (p) => setReading(`Reading ${n + 1} of ${list.length}: ${tag}, ${f.name} (OCR page ${p.page} of ${p.pages})…`));
+          }
+          const x = readFeedInvoice(items, known, t.sup);
+          if (!r || x.lines.length) {
+            r = x;
+            file = f;
+          }
+          if (x.lines.length) break;
+        }
+        if (!r) throw new Error("None of the documents is a PDF: attach the invoice as a PDF to read it.");
+        const kgReg = /kg|kilo/i.test(t.uom) ? t.qty : 0;
+        const agrees = (a: number, b: number) => !!a && !!b && Math.abs(a - b) <= Math.max(1, b * 0.005);
+        const status: "match" | "check" | "missing" = !r.lines.length
+          ? "missing"
+          : r.known === r.lines.length && (kgReg ? agrees(r.totalKg, kgReg) : agrees(r.totalKg, r.invoiceKg))
+            ? "match"
+            : "check";
+        const check = !r.lines.length
+          ? `No fish feed lines could be read from ${t.files.map((f) => f.name).join(", ")}.`
+          : `Read from ${file.name}: ${r.lines.length} line${r.lines.length === 1 ? "" : "s"}, ${fx(r.totalKg, r.totalKg % 1 ? 2 : 0)} kg` +
+            (r.invoiceKg ? `; invoice net weight ${fx(r.invoiceKg, r.invoiceKg % 1 ? 2 : 0)} kg` : "") +
+            (kgReg ? `; register ${fx(kgReg, kgReg % 1 ? 2 : 0)} ${t.uom}` : "") +
+            (r.known < r.lines.length ? `; ${r.lines.length - r.known} not on the item map` : "") +
+            (status === "match" ? " (agrees)." : ": check against the invoice.");
+        await saveCusdocRead(
+          supabase,
+          company.id,
+          user.id,
+          t.doc,
+          { cusdec: t.cusdec, year: t.year, regKeys: [...t.regKeys], supplier: r.supplier, hs: t.hs, invNo: r.invNo },
+          { lines: r.lines, totalKg: r.totalKg, status, check },
+          file,
+        );
+        out.push({ cusdec: tag, text: `${r.supplier || "supplier not read"} · ${check}`, ok: status !== "missing" });
+      } catch (e) {
+        out.push({ cusdec: tag, text: "Not read: " + errText(e instanceof Error ? e.message : String(e)), ok: false });
+      }
+    }
+    setReading("");
+    setResults(out);
+    setBusy(false);
+    const ok = out.filter((x) => x.ok).length;
+    flash(`Read ${ok} of ${list.length} commercial invoice${list.length === 1 ? "" : "s"}.`, ok < list.length);
+    await reload();
+  }
 
   const all = useMemo(() => {
     // Import lines by key, split parts folded back into the line they were split from.
@@ -140,6 +248,17 @@ export default function TiepFeedMapView() {
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="text-[15px] font-semibold m-0">Fish feed item mapping</h2>
         <span className="flex-1" />
+        {perm.register.edit && (
+          <button
+            className="btn"
+            type="button"
+            disabled={busy || !toRead.length}
+            title="Read the fish feed lines off the commercial invoices kept in the Import Register, for CusDecs whose invoice lines are not read yet"
+            onClick={() => void readInvoices(toRead)}
+          >
+            {toRead.length ? `Read commercial invoices (${toRead.length})` : "Commercial invoices read"}
+          </button>
+        )}
         {can && (
           <button className="btn" type="button" disabled={busy || !unsaved.length} onClick={() => void saveList()}>
             {unsaved.length ? `Save item list (${unsaved.length} new)` : "Item list saved"}
@@ -155,6 +274,31 @@ export default function TiepFeedMapView() {
         the Import Register and splits an import line that holds both, so MUD claims draw FIFO from the right lines. A choice made on one invoice line
         in the CusDec dropdown overrides the map for that line only. New items appear here as invoices are attached.
       </p>
+      {(reading || results.length > 0 || noInvoice > 0) && (
+        <div className="text-[12.5px]">
+          {reading && <div className="text-muted">{reading}</div>}
+          {results.length > 0 && (
+            <details open={results.some((x) => !x.ok)}>
+              <summary className="cursor-pointer">
+                Last read: {results.filter((x) => x.ok).length} of {results.length} invoices read
+              </summary>
+              <ul className="m-0 pl-5">
+                {results.map((x, i) => (
+                  <li key={i} className={x.ok ? "" : "text-warn"}>
+                    <b>{x.cusdec}</b>: {x.text}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+          {noInvoice > 0 && (
+            <div className="text-muted">
+              {noInvoice} fish feed CusDec{noInvoice === 1 ? " has" : "s have"} no commercial invoice in the Import Register: upload it there (or attach it
+              under the CusDec in the TIEP Import Register) to read it.
+            </div>
+          )}
+        </div>
+      )}
       <div className="bar">
         <label className="field">
           Search
