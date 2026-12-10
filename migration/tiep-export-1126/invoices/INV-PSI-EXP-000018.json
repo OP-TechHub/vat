@@ -1,0 +1,151 @@
+{
+  "bad": 0,
+  "cusdec": "",
+  "date": "2025-08-02",
+  "docs": {},
+  "exc": 0,
+  "invNo": "PSI/EXP/000018",
+  "lines": [
+    {
+      "amount": 29232,
+      "code": "EXPORT044",
+      "desc": "ASC Barramundi Skin on Lemon & Herb 2Pk 7x300g ctn – 8998",
+      "n": 1,
+      "price": 11.6,
+      "qty": 2520,
+      "qtyIn": 2520,
+      "status": "Invoice cancelled",
+      "uomIn": "KG"
+    },
+    {
+      "amount": 31700.34,
+      "code": "EXPORT005",
+      "desc": "Barramundi Fillets skinless Ocean Chef 3kg ctn - 7370",
+      "n": 2,
+      "price": 8.34,
+      "qty": 3801,
+      "qtyIn": 3801,
+      "status": "Invoice cancelled",
+      "uomIn": "KG"
+    },
+    {
+      "amount": 14314.4,
+      "code": "EXPORT008",
+      "desc": "Barramundi CC Portions, Skin On 180g -5Kg Ctn - 7374",
+      "n": 3,
+      "price": 12.34,
+      "qty": 1160,
+      "qtyIn": 1160,
+      "status": "Invoice cancelled",
+      "uomIn": "KG"
+    },
+    {
+      "amount": 9576,
+      "code": "EXPORT001",
+      "desc": "Barramundi Skinless Fillets 100-200g - 5kg ctn - 7364",
+      "n": 4,
+      "price": 8.55,
+      "qty": 1120,
+      "qtyIn": 1120,
+      "status": "Invoice cancelled",
+      "uomIn": "KG"
+    },
+    {
+      "amount": 10944,
+      "code": "EXPORT002",
+      "desc": "Barramundi Skinless Fillets 200-300g - 5kg ctn - 7365",
+      "n": 5,
+      "price": 8.55,
+      "qty": 1280,
+      "qtyIn": 1280,
+      "status": "Invoice cancelled",
+      "uomIn": "KG"
+    },
+    {
+      "amount": 5472,
+      "code": "EXPORT003",
+      "desc": "Barramundi Skinless Fillets 300-400g - 5kg ctn - 7366",
+      "n": 6,
+      "price": 8.55,
+      "qty": 640,
+      "qtyIn": 640,
+      "status": "Invoice cancelled",
+      "uomIn": "KG"
+    },
+    {
+      "amount": 5344,
+      "code": "EXPORT009",
+      "desc": "ASC Barramundi Skin On Fillets 200-300g - 5kg ctn - 7376",
+      "n": 7,
+      "price": 8.35,
+      "qty": 640,
+      "qtyIn": 640,
+      "status": "Invoice cancelled",
+      "uomIn": "KG"
+    },
+    {
+      "amount": 13360,
+      "code": "EXPORT010",
+      "desc": "ASC Barramundi Skin On Fillets 300-400g - 5kg ctn - 7377",
+      "n": 8,
+      "price": 8.35,
+      "qty": 1600,
+      "qtyIn": 1600,
+      "status": "Invoice cancelled",
+      "uomIn": "KG"
+    },
+    {
+      "amount": 6954.66,
+      "code": "EXPORT037",
+      "desc": "Barramundi Portions skin on 80G-120G Ocean Chef 6x1kg ctn - 7373(CC)",
+      "n": 9,
+      "price": 7.29,
+      "qty": 954,
+      "qtyIn": 954,
+      "status": "Invoice cancelled",
+      "uomIn": "KG"
+    },
+    {
+      "amount": 918.54,
+      "code": "EXPORT006",
+      "desc": "Barramundi Portions skin on 80G-120G Ocean Chef 6x1kg ctn - 7372",
+      "n": 10,
+      "price": 7.29,
+      "qty": 126,
+      "qtyIn": 126,
+      "status": "Invoice cancelled",
+      "uomIn": "KG"
+    },
+    {
+      "amount": 3400,
+      "code": "SE0031",
+      "desc": "Freight Charges",
+      "n": 11,
+      "price": 3400,
+      "qty": 1,
+      "qtyIn": 1,
+      "status": "Invoice cancelled",
+      "uomIn": "NOS"
+    }
+  ],
+  "mats": [],
+  "pl": {
+    "amountLKR": 39351660.41,
+    "consignee": "Pacific West Foods Australia Pty Ltd",
+    "docType": "Export sales list",
+    "orderNo": "1600/EXP/OP",
+    "totAmount": 131215.94
+  },
+  "savedAt": "2026-11-20T08:40:52.914Z",
+  "savedBy": "u_h3jBE0QqDy6T5npXelhT9w",
+  "source": "Business Central",
+  "status": "void",
+  "tot": {
+    "amount": 131215.94,
+    "mat": {},
+    "qty": 13842,
+    "raw": 0
+  },
+  "type": "Export",
+  "voidRef": "PSCRM-000054"
+}

@@ -1,0 +1,18 @@
+{
+  "cat": "Raw Material",
+  "cusdec": "S 3655",
+  "cval": 6290972,
+  "date": "2023-02-16",
+  "desc": "FEED (ROTIGROW)",
+  "dutyTotal": 841419,
+  "fy": "FY 2022/23",
+  "grp": "Microalgae",
+  "hs": "13021990",
+  "item": 1,
+  "month": "Feb 2023",
+  "qty": 250,
+  "rem": "Added from TIEP logbook.",
+  "req": "Yes",
+  "src": "logbook",
+  "uom": "LTR"
+}

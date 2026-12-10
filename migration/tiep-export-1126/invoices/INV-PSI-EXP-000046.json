@@ -1,0 +1,74 @@
+{
+  "bad": 0,
+  "cusdec": "",
+  "date": "2025-08-13",
+  "docs": {},
+  "exc": 0,
+  "invNo": "PSI/EXP/000046",
+  "lines": [
+    {
+      "amount": 75060,
+      "code": "EXPORT005",
+      "desc": "Barramundi Fillets skinless Ocean Chef 3kg ctn - 7370",
+      "n": 1,
+      "price": 8.34,
+      "qty": 9000,
+      "qtyIn": 9000,
+      "status": "Invoice cancelled",
+      "uomIn": "KG"
+    },
+    {
+      "amount": 26244,
+      "code": "EXPORT006",
+      "desc": "Barramundi Portions skin on 80G-120G Ocean Chef 6x1kg ctn - 7372",
+      "n": 2,
+      "price": 7.29,
+      "qty": 3600,
+      "qtyIn": 3600,
+      "status": "Invoice cancelled",
+      "uomIn": "KG"
+    },
+    {
+      "amount": 27641.6,
+      "code": "EXPORT008",
+      "desc": "Barramundi CC Portions, Skin On 180g -5Kg Ctn - 7374",
+      "n": 3,
+      "price": 12.34,
+      "qty": 2240,
+      "qtyIn": 2240,
+      "status": "Invoice cancelled",
+      "uomIn": "KG"
+    },
+    {
+      "amount": 3250,
+      "code": "SE0031",
+      "desc": "Freight Charges",
+      "n": 4,
+      "price": 3250,
+      "qty": 1,
+      "qtyIn": 1,
+      "status": "Invoice cancelled",
+      "uomIn": "NOS"
+    }
+  ],
+  "mats": [],
+  "pl": {
+    "amountLKR": 39600513.94,
+    "consignee": "Pacific West Foods Australia Pty Ltd",
+    "docType": "Export sales list",
+    "orderNo": "1670/EXP/OP",
+    "totAmount": 132195.6
+  },
+  "savedAt": "2026-11-20T08:40:54.750Z",
+  "savedBy": "u_h3jBE0QqDy6T5npXelhT9w",
+  "source": "Business Central",
+  "status": "void",
+  "tot": {
+    "amount": 132195.6,
+    "mat": {},
+    "qty": 14841,
+    "raw": 0
+  },
+  "type": "Export",
+  "voidRef": "PSCRM-000084"
+}

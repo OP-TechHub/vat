@@ -1,0 +1,24 @@
+{
+  "cancelCusdec": "",
+  "cancelDate": "",
+  "dutyAmount": null,
+  "dutyPaidLines": [
+    {
+      "cusdec": "I 97322",
+      "date": "2023-08-31",
+      "hs": "23099010",
+      "item": "Marine Fish Feed",
+      "qty": 22000,
+      "ratioText": "1:2KG",
+      "uom": "KGM"
+    }
+  ],
+  "end": "2023-08-01",
+  "name": "Batch 27",
+  "notes": "Plan: batch ended 01.08.2023 but draws on S 28346 (Aug 2023) and S 11090 (Apr 2024). Please check.",
+  "ref": "LS-B27",
+  "soldQty": 17448.15,
+  "source": "Batch_Wise_Local_Sales_Duty_Calculation.xlsx",
+  "start": "2023-04-01",
+  "status": "Pending duty payment"
+}

@@ -1,0 +1,96 @@
+{
+  "bad": 0,
+  "cusdec": "",
+  "date": "2025-08-02",
+  "docs": {},
+  "exc": 0,
+  "invNo": "PSI/EXP/000019",
+  "lines": [
+    {
+      "amount": 9744,
+      "code": "EXPORT044",
+      "desc": "ASC Barramundi Skin on Lemon & Herb 2Pk 7x300g ctn – 8998",
+      "n": 1,
+      "price": 11.6,
+      "qty": 840,
+      "qtyIn": 840,
+      "status": "Invoice cancelled",
+      "uomIn": "KG"
+    },
+    {
+      "amount": 28247.58,
+      "code": "EXPORT005",
+      "desc": "ASC Barramundi Fillets skinless Ocean Chef 3kg ctn - 7370",
+      "n": 2,
+      "price": 8.34,
+      "qty": 3387,
+      "qtyIn": 3387,
+      "status": "Invoice cancelled",
+      "uomIn": "KG"
+    },
+    {
+      "amount": 15795.2,
+      "code": "EXPORT008",
+      "desc": "ASC Barramundi CC Portions, Skin On 180g -5Kg Ctn - 7374",
+      "n": 3,
+      "price": 12.34,
+      "qty": 1280,
+      "qtyIn": 1280,
+      "status": "Invoice cancelled",
+      "uomIn": "KG"
+    },
+    {
+      "amount": 9576,
+      "code": "EXPORT001",
+      "desc": "ASC Barramundi Skinless Fillets 100-200g - 5kg ctn - 7364",
+      "n": 4,
+      "price": 8.55,
+      "qty": 1120,
+      "qtyIn": 1120,
+      "status": "Invoice cancelled",
+      "uomIn": "KG"
+    },
+    {
+      "amount": 2650.5,
+      "code": "EXPORT003",
+      "desc": "ASC Barramundi Skinless Fillets 300-400g - 5kg ctn - 7366",
+      "n": 5,
+      "price": 8.55,
+      "qty": 310,
+      "qtyIn": 310,
+      "status": "Invoice cancelled",
+      "uomIn": "KG"
+    },
+    {
+      "amount": 2275,
+      "code": "SE0031",
+      "desc": "Freight Charges",
+      "n": 6,
+      "price": 2275,
+      "qty": 1,
+      "qtyIn": 1,
+      "status": "Invoice cancelled",
+      "uomIn": "NOS"
+    }
+  ],
+  "mats": [],
+  "pl": {
+    "amountLKR": 20479655.17,
+    "consignee": "Pacific West Foods Australia Pty Ltd",
+    "docType": "Export sales list",
+    "orderNo": "1638/EXP/OP",
+    "totAmount": 68288.28
+  },
+  "savedAt": "2026-11-20T08:40:53.331Z",
+  "savedBy": "u_h3jBE0QqDy6T5npXelhT9w",
+  "source": "Business Central",
+  "status": "void",
+  "tot": {
+    "amount": 68288.28,
+    "mat": {},
+    "qty": 6938,
+    "raw": 0
+  },
+  "type": "Export",
+  "voidRef": "PSCRM-000055"
+}

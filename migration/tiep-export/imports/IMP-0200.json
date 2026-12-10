@@ -1,0 +1,19 @@
+{
+  "cat": "Consumable",
+  "cusdec": "S 21893",
+  "cval": 9156586,
+  "date": "2024-08-06",
+  "desc": "10K OTR",
+  "dutyTotal": 4475283,
+  "fy": "FY 2024/25",
+  "grp": "Packaging",
+  "hs": "39232190",
+  "impReg": "175/2024",
+  "item": 1,
+  "month": "Aug 2024",
+  "qty": 105000,
+  "rem": "Added from TIEP logbook (Imp Reg 175/2024).",
+  "req": "Yes",
+  "src": "logbook",
+  "uom": "PC"
+}

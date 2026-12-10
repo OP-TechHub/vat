@@ -1,0 +1,19 @@
+{
+  "cat": "Raw Material",
+  "cusdec": "S 18978",
+  "cval": 371137,
+  "date": "2023-08-28",
+  "desc": "ROTIFER AND ARTEMIA",
+  "dutyTotal": 10207,
+  "fy": "FY 2023/24",
+  "grp": "Enrichment",
+  "hs": "29379000",
+  "impReg": "129/2023",
+  "item": 1,
+  "month": "Aug 2023",
+  "qty": 9,
+  "rem": "Added from TIEP logbook (Imp Reg 129/2023).",
+  "req": "Yes",
+  "src": "logbook",
+  "uom": "LTR"
+}

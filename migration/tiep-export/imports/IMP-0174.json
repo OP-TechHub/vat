@@ -1,0 +1,18 @@
+{
+  "cat": "Re-export goods",
+  "cusdec": "S 18069",
+  "cval": 40245564,
+  "date": "2023-08-16",
+  "desc": "RETURN FISH",
+  "dutyTotal": 9357094,
+  "fy": "FY 2023/24",
+  "grp": "Returned Fish",
+  "hs": "03049900",
+  "item": 1,
+  "month": "Aug 2023",
+  "qty": 15159,
+  "rem": "Added from TIEP logbook.",
+  "req": "Yes",
+  "src": "logbook",
+  "uom": "KGM"
+}

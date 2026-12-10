@@ -1,0 +1,18 @@
+{
+  "cat": "Raw Material",
+  "cusdec": "S 24655",
+  "cval": 6684292,
+  "date": "2022-11-25",
+  "desc": "ROTI",
+  "dutyTotal": 1896669,
+  "fy": "FY 2022/23",
+  "grp": "Microalgae",
+  "hs": "13021990",
+  "item": 1,
+  "month": "Nov 2022",
+  "qty": 250,
+  "rem": "Added from TIEP logbook.",
+  "req": "Yes",
+  "src": "logbook",
+  "uom": "LTR"
+}

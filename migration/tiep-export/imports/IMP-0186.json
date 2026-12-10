@@ -1,0 +1,19 @@
+{
+  "cat": "Consumable",
+  "cusdec": "S 2457",
+  "cval": 1498494,
+  "date": "2024-01-24",
+  "desc": "VACCUM BAGS",
+  "dutyTotal": 732391,
+  "fy": "FY 2023/24",
+  "grp": "Packaging",
+  "hs": "39232190",
+  "impReg": "144/2023",
+  "item": 1,
+  "month": "Jan 2024",
+  "qty": 12480,
+  "rem": "Added from TIEP logbook (Imp Reg 144/2023).",
+  "req": "Yes",
+  "src": "logbook",
+  "uom": "BAG"
+}

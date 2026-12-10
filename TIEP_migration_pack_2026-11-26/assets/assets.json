@@ -1,0 +1,77 @@
+{
+ "assetStoreTotal": {
+  "files": 4,
+  "bytes": 7176232
+ },
+ "note": "No MUD scans or write-off notes are uploaded to the app; the 1511 and June MUD documents are in source_files/.",
+ "assets": [
+  {
+   "assetId": "47cdb4b5b3e60bbc445793dc136ee697",
+   "url": "/_blob/47cdb4b5b3e60bbc445793dc136ee697",
+   "fileName": "TIEP_Approval_2024-2025.pdf",
+   "sizeBytes": 2383728,
+   "contentType": "application/pdf",
+   "sha256": "c64aaf68605f02b50568d91aa70f18e079e1ce18ac63511fe632377d5d3bddd0",
+   "linkedTo": [
+    {
+     "collection": "documents",
+     "id": "DOC-0001",
+     "role": "TIEP approval",
+     "title": "TIEP Approval 2024/25"
+    }
+   ],
+   "fileInPack": "assets/47cdb4b5b3e60bbc445793dc136ee697_TIEP_Approval_2024-2025.pdf"
+  },
+  {
+   "assetId": "9339970f255cde287ea6f7b72e0b8024",
+   "url": "/_blob/9339970f255cde287ea6f7b72e0b8024",
+   "fileName": "TIEP_Approval_2025-2026.pdf",
+   "sizeBytes": 3946654,
+   "contentType": "application/pdf",
+   "sha256": "dfd844f6fcdbfe4eb2fbaa53e61ef2e4a1b0bd35c4748bb2c409351185982b89",
+   "linkedTo": [
+    {
+     "collection": "documents",
+     "id": "DOC-0002",
+     "role": "TIEP approval",
+     "title": "TIEP Approval 2025/26"
+    }
+   ],
+   "fileInPack": "assets/9339970f255cde287ea6f7b72e0b8024_TIEP_Approval_2025-2026.pdf"
+  },
+  {
+   "assetId": "dae28c165d6379778cceddd48b244f5e",
+   "url": "/_blob/dae28c165d6379778cceddd48b244f5e",
+   "fileName": "EXP-1845_Packing_List.pdf",
+   "sizeBytes": 422685,
+   "contentType": "application/pdf",
+   "sha256": "2a1e949fdab68df98adbbc54d0c1a4ffea146b3b5d33703452b0f7dd2076a922",
+   "linkedTo": [
+    {
+     "collection": "invoices",
+     "id": "INV-EXP-1845",
+     "invoice": "EXP-1845",
+     "role": "packing (invoice attachment)"
+    }
+   ],
+   "fileInPack": "assets/dae28c165d6379778cceddd48b244f5e_EXP-1845_Packing_List.pdf"
+  },
+  {
+   "assetId": "bafacca5a85e7c8aaf54e6b923acf2fa",
+   "url": "/_blob/bafacca5a85e7c8aaf54e6b923acf2fa",
+   "fileName": "EXP-1845_Commercial_Invoice.pdf",
+   "sizeBytes": 423165,
+   "contentType": "application/pdf",
+   "sha256": "26258c690abef555eddbd473e57f28c21770add06f9806c1e2180dde92f99956",
+   "linkedTo": [
+    {
+     "collection": "invoices",
+     "id": "INV-EXP-1845",
+     "invoice": "EXP-1845",
+     "role": "invoice (invoice attachment)"
+    }
+   ],
+   "fileInPack": "assets/bafacca5a85e7c8aaf54e6b923acf2fa_EXP-1845_Commercial_Invoice.pdf"
+  }
+ ]
+}

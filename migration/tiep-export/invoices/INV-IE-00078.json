@@ -1,0 +1,240 @@
+{
+  "bad": 0,
+  "cusdec": "",
+  "date": "2025-11-09",
+  "docs": {},
+  "exc": 0,
+  "invNo": "IE-00078",
+  "lines": [
+    {
+      "amount": 4001.6,
+      "bbd": "",
+      "boxes": 0,
+      "code": "LOC58",
+      "desc": "IE - Whole Round Barramundi",
+      "gross": 0,
+      "inv": "",
+      "mat": {
+        "Artemia": 0.10832956685499058,
+        "Artemia Enrichment": 0.02119491525423729,
+        "Brood Stock Feed": 0.1412994350282486,
+        "ChlorAmx (Chloramex)": 0.06217175141242938,
+        "Feed 0.50mm": 3.5324858757062145,
+        "Feed 1.50mm": 20.347118644067795,
+        "Feed 2.00mm": 12.99954802259887,
+        "Feed 3.00mm": 59.34576271186441,
+        "Hatchery Fish Feed - A2/150": 0.11303954802259887,
+        "Hatchery Fish Feed - B1/300": 0.6358474576271186,
+        "Hormones": 0.1412994350282486,
+        "Marine Fish Feed (grow-out, FCR 2)": 2000.8,
+        "RotiGrow": 0.49454802259887004,
+        "Vaccine bottle": 0.46628813559322035
+      },
+      "n": 1,
+      "per": {
+        "Artemia": 0.00010828625235404897,
+        "Artemia Enrichment": 0.000021186440677966103,
+        "Brood Stock Feed": 0.00014124293785310735,
+        "ChlorAmx (Chloramex)": 0.00006214689265536724,
+        "Feed 0.50mm": 0.0035310734463276836,
+        "Feed 1.50mm": 0.020338983050847456,
+        "Feed 2.00mm": 0.012994350282485875,
+        "Feed 3.00mm": 0.059322033898305086,
+        "Hatchery Fish Feed - A2/150": 0.00011299435028248587,
+        "Hatchery Fish Feed - B1/300": 0.000635593220338983,
+        "Hormones": 0.00014124293785310735,
+        "Marine Fish Feed (grow-out, FCR 2)": 2,
+        "RotiGrow": 0.0004943502824858757,
+        "Vaccine bottle": 0.00046610169491525426
+      },
+      "price": 4,
+      "qty": 1000.4,
+      "qtyIn": 1000.4,
+      "raw": 1000.4,
+      "status": "OK",
+      "std": "STD-WORKING",
+      "stdName": "TIEP 2025/26",
+      "sysItem": "IE - Whole Round Barramundi",
+      "tiep": "Uncleaned Fish (Whole round)",
+      "uomIn": "KG",
+      "yield": 1
+    },
+    {
+      "amount": 21.36,
+      "bbd": "",
+      "boxes": 0,
+      "code": "LOC58",
+      "desc": "IE - Whole Round Barramundi",
+      "gross": 0,
+      "inv": "",
+      "mat": {
+        "Artemia": 0.0005782485875706215,
+        "Artemia Enrichment": 0.00011313559322033899,
+        "Brood Stock Feed": 0.0007542372881355932,
+        "ChlorAmx (Chloramex)": 0.00033186440677966103,
+        "Feed 0.50mm": 0.01885593220338983,
+        "Feed 1.50mm": 0.10861016949152541,
+        "Feed 2.00mm": 0.06938983050847457,
+        "Feed 3.00mm": 0.31677966101694915,
+        "Hatchery Fish Feed - A2/150": 0.0006033898305084746,
+        "Hatchery Fish Feed - B1/300": 0.003394067796610169,
+        "Hormones": 0.0007542372881355932,
+        "Marine Fish Feed (grow-out, FCR 2)": 10.68,
+        "RotiGrow": 0.002639830508474576,
+        "Vaccine bottle": 0.0024889830508474575
+      },
+      "n": 2,
+      "per": {
+        "Artemia": 0.00010828625235404897,
+        "Artemia Enrichment": 0.000021186440677966103,
+        "Brood Stock Feed": 0.00014124293785310735,
+        "ChlorAmx (Chloramex)": 0.00006214689265536724,
+        "Feed 0.50mm": 0.0035310734463276836,
+        "Feed 1.50mm": 0.020338983050847456,
+        "Feed 2.00mm": 0.012994350282485875,
+        "Feed 3.00mm": 0.059322033898305086,
+        "Hatchery Fish Feed - A2/150": 0.00011299435028248587,
+        "Hatchery Fish Feed - B1/300": 0.000635593220338983,
+        "Hormones": 0.00014124293785310735,
+        "Marine Fish Feed (grow-out, FCR 2)": 2,
+        "RotiGrow": 0.0004943502824858757,
+        "Vaccine bottle": 0.00046610169491525426
+      },
+      "price": 4,
+      "qty": 5.34,
+      "qtyIn": 5.34,
+      "raw": 5.34,
+      "status": "OK",
+      "std": "STD-WORKING",
+      "stdName": "TIEP 2025/26",
+      "sysItem": "IE - Whole Round Barramundi",
+      "tiep": "Uncleaned Fish (Whole round)",
+      "uomIn": "KG",
+      "yield": 1
+    }
+  ],
+  "mats": [
+    {
+      "grp": "Fish Feed",
+      "mat": "Marine Fish Feed (grow-out, FCR 2)",
+      "sub": "marine",
+      "uom": "Kg"
+    },
+    {
+      "grp": "Fish Feed",
+      "mat": "Feed 0.50mm",
+      "sub": "hatchery",
+      "uom": "Kg"
+    },
+    {
+      "grp": "Fish Feed",
+      "mat": "Feed 1.50mm",
+      "sub": "hatchery",
+      "uom": "Kg"
+    },
+    {
+      "grp": "Fish Feed",
+      "mat": "Feed 2.00mm",
+      "sub": "hatchery",
+      "uom": "Kg"
+    },
+    {
+      "grp": "Fish Feed",
+      "mat": "Feed 3.00mm",
+      "sub": "hatchery",
+      "uom": "Kg"
+    },
+    {
+      "grp": "Fish Feed",
+      "mat": "Hatchery Fish Feed - A2/150",
+      "sub": "liquid",
+      "uom": "L"
+    },
+    {
+      "grp": "Fish Feed",
+      "mat": "Hatchery Fish Feed - B1/300",
+      "sub": "liquid",
+      "uom": "L"
+    },
+    {
+      "grp": "Broodstock Feed",
+      "mat": "Brood Stock Feed",
+      "sub": "",
+      "uom": "Kg"
+    },
+    {
+      "grp": "",
+      "mat": "Hormones",
+      "sub": "",
+      "uom": "mg"
+    },
+    {
+      "grp": "Microalgae",
+      "mat": "RotiGrow",
+      "sub": "",
+      "uom": "L"
+    },
+    {
+      "grp": "Chemicals",
+      "mat": "ChlorAmx (Chloramex)",
+      "sub": "",
+      "uom": "Kg"
+    },
+    {
+      "grp": "Enrichment",
+      "mat": "Artemia Enrichment",
+      "sub": "",
+      "uom": "L"
+    },
+    {
+      "grp": "Artemia",
+      "mat": "Artemia",
+      "sub": "",
+      "uom": "Kg"
+    },
+    {
+      "grp": "",
+      "mat": "Vaccine bottle",
+      "sub": "",
+      "uom": "Bottles"
+    }
+  ],
+  "pl": {
+    "amountLKR": 1205117.9,
+    "consignee": "Global Sea Foods (Pvt) Ltd - $",
+    "docType": "Export sales list",
+    "orderNo": "IE-00090",
+    "rate": 299.5600005965756,
+    "totAmount": 4022.96
+  },
+  "savedAt": "2026-11-20T06:07:08.814Z",
+  "savedBy": "u_h3jBE0QqDy6T5npXelhT9w",
+  "source": "Business Central",
+  "status": "calculated",
+  "std": "STD-WORKING",
+  "stdName": "TIEP Approval 2025/26",
+  "tot": {
+    "boxes": 0,
+    "gross": 0,
+    "mat": {
+      "Artemia": 0.1089078154425612,
+      "Artemia Enrichment": 0.021308050847457627,
+      "Brood Stock Feed": 0.1420536723163842,
+      "ChlorAmx (Chloramex)": 0.06250361581920905,
+      "Feed 0.50mm": 3.5513418079096044,
+      "Feed 1.50mm": 20.455728813559322,
+      "Feed 2.00mm": 13.068937853107343,
+      "Feed 3.00mm": 59.66254237288136,
+      "Hatchery Fish Feed - A2/150": 0.11364293785310735,
+      "Hatchery Fish Feed - B1/300": 0.6392415254237288,
+      "Hormones": 0.1420536723163842,
+      "Marine Fish Feed (grow-out, FCR 2)": 2011.48,
+      "RotiGrow": 0.4971878531073446,
+      "Vaccine bottle": 0.4687771186440678
+    },
+    "qty": 1005.74,
+    "raw": 1005.74
+  },
+  "type": "Export",
+  "wUnit": "KG"
+}

@@ -1,0 +1,14 @@
+{
+  "addedAt": "2026-11-21T15:00:00Z",
+  "code": "EXPORT006",
+  "date": "2025-06-29",
+  "exportE": "E 39645",
+  "invNo": "E21374",
+  "mud": "1595",
+  "mudDesc": "Fillets skinn On",
+  "notes": "Yields of the two lines look swapped",
+  "qty": 5040,
+  "src": "JUNE_2025_MUD.zip",
+  "yieldPrinted": 0.4,
+  "yieldUsed": 0.4
+}

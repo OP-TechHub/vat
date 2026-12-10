@@ -1,0 +1,14 @@
+{
+  "addedAt": "2026-11-21T15:00:00Z",
+  "code": "EXPORT006",
+  "date": "2025-06-09",
+  "exportE": "E 26989",
+  "invNo": "E21367",
+  "mud": "1698",
+  "mudDesc": "Barramundi Fillets",
+  "notes": "Printed yield 0.45; whole fish 13.4 kg = 32%",
+  "qty": 4.3,
+  "src": "JUNE_2025_MUD.zip",
+  "yieldPrinted": 0.45,
+  "yieldUsed": 0.32
+}

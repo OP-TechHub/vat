@@ -1,0 +1,14 @@
+{
+  "cancelCusdec": "",
+  "cancelDate": "",
+  "dutyAmount": null,
+  "dutyPaidLines": [],
+  "end": "2025-08-01",
+  "name": "Batch 31",
+  "notes": "Raw-material lines from the revised Batch 31 cancellation sheet (12 Nov 2026). Marine feed 64,326 kg now from S 28863 (13.12.2023), which uses up the rest of that entry after Batch 28.",
+  "ref": "LS-B31",
+  "soldQty": 41739.49,
+  "source": "Batch_Wise_Local_Sales_Duty_Calculation.xlsx",
+  "start": "2025-01-01",
+  "status": "Pending duty payment"
+}

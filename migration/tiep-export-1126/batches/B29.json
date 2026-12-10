@@ -1,0 +1,33 @@
+{
+  "cancelCusdec": "",
+  "cancelDate": "",
+  "dutyAmount": null,
+  "dutyPaidLines": [
+    {
+      "cusdec": "I 84248",
+      "date": "2024-06-25",
+      "hs": "23099010",
+      "item": "Marine Fish Feed",
+      "qty": 21500,
+      "ratioText": "1:2KG",
+      "uom": "KGM"
+    },
+    {
+      "cusdec": "I 145180",
+      "date": "2023-12-13",
+      "hs": "23099010",
+      "item": "Marine Fish Feed",
+      "qty": 21000,
+      "ratioText": "1:2KG",
+      "uom": "KGM"
+    }
+  ],
+  "end": "2024-10-01",
+  "name": "Batch 29",
+  "notes": "Start date is 01.10.2023 in the summary sheet and 01.01.2024 in the feed sheet.",
+  "ref": "LS-B29",
+  "soldQty": 58796.36,
+  "source": "Batch_Wise_Local_Sales_Duty_Calculation.xlsx",
+  "start": "2023-10-01",
+  "status": "Pending duty payment"
+}

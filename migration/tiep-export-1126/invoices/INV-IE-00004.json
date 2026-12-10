@@ -1,0 +1,41 @@
+{
+  "bad": 0,
+  "cusdec": "",
+  "date": "2025-08-07",
+  "docs": {},
+  "exc": 0,
+  "invNo": "IE-00004",
+  "lines": [
+    {
+      "amount": 0,
+      "code": "LOC09",
+      "desc": "ROUNDISLAND BARRAMUNDI-SKIN OFF BELLY TRIMMED",
+      "n": 1,
+      "price": 0,
+      "qty": 70,
+      "qtyIn": 70,
+      "status": "Invoice cancelled",
+      "uomIn": "KG"
+    }
+  ],
+  "mats": [],
+  "pl": {
+    "amountLKR": 630,
+    "consignee": "Sri Lankan Catering .",
+    "docType": "Export sales list",
+    "orderNo": "IE-00019",
+    "totAmount": 0
+  },
+  "savedAt": "2026-11-20T08:40:54.373Z",
+  "savedBy": "u_h3jBE0QqDy6T5npXelhT9w",
+  "source": "Business Central",
+  "status": "void",
+  "tot": {
+    "amount": 0,
+    "mat": {},
+    "qty": 70,
+    "raw": 0
+  },
+  "type": "Export",
+  "voidRef": "PSCRM-000044"
+}

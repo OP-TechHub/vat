@@ -1,0 +1,14 @@
+{
+  "addedAt": "2026-11-21T15:00:00Z",
+  "code": "EXPORT005",
+  "date": "2025-02-01",
+  "exportE": "E 6950",
+  "invNo": "1511/EXP/OP",
+  "mud": "1511",
+  "mudDesc": "Skinless fillets",
+  "notes": "0.04 printed, hand-corrected to .40. Item no. not on the MUD: taken as the 7370 skinless item",
+  "qty": 3192,
+  "src": "MUD 1511 (checked 12 Nov 2026)",
+  "yieldPrinted": 0.4,
+  "yieldUsed": 0.4
+}

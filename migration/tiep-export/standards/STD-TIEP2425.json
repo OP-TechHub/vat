@@ -1,0 +1,219 @@
+{
+  "edibleKg": 2124000,
+  "fcr": 2,
+  "from": "",
+  "materials": [
+    {
+      "annual": 300,
+      "grp": "Broodstock Feed",
+      "hs": "2309 9010",
+      "mat": "Brood Stock Feed",
+      "perKg": 0.00014124293785310735,
+      "stage": "Hatchery",
+      "sub": "",
+      "uom": "Kg"
+    },
+    {
+      "annual": 300,
+      "grp": "",
+      "hs": "3002 9000",
+      "mat": "Hormones",
+      "perKg": 0.00014124293785310735,
+      "stage": "Hatchery",
+      "sub": "",
+      "uom": "mg"
+    },
+    {
+      "annual": 750,
+      "grp": "Microalgae",
+      "hs": "1212 2900 / 1302 1990",
+      "mat": "RotiGrow",
+      "perKg": 0.00035310734463276836,
+      "stage": "Hatchery",
+      "sub": "",
+      "uom": "L"
+    },
+    {
+      "annual": 66,
+      "grp": "Chemicals",
+      "hs": "3402 9090",
+      "mat": "ChlorAmx (Chloramex)",
+      "perKg": 0.00003107344632768362,
+      "stage": "Hatchery",
+      "sub": "",
+      "uom": "Kg"
+    },
+    {
+      "annual": 45,
+      "grp": "Enrichment",
+      "hs": "2937 9000",
+      "mat": "Artemia Enrichment",
+      "perKg": 0.000021186440677966103,
+      "stage": "Hatchery",
+      "sub": "",
+      "uom": "L"
+    },
+    {
+      "annual": 210,
+      "grp": "Artemia",
+      "hs": "2309 9020",
+      "mat": "Artemia",
+      "perKg": 0.00009887005649717514,
+      "stage": "Hatchery",
+      "sub": "",
+      "uom": "Kg"
+    },
+    {
+      "annual": 240,
+      "grp": "Fish Feed",
+      "hs": "2309 9010",
+      "mat": "Hatchery Fish Feed - A2/150",
+      "perKg": 0.00011299435028248587,
+      "stage": "Hatchery",
+      "sub": "liquid",
+      "uom": "L"
+    },
+    {
+      "annual": 1050,
+      "grp": "Fish Feed",
+      "hs": "2309 9010",
+      "mat": "Hatchery Fish Feed - B1/300",
+      "perKg": 0.0004943502824858757,
+      "stage": "Hatchery",
+      "sub": "liquid",
+      "uom": "L"
+    },
+    {
+      "annual": 4500,
+      "grp": "Fish Feed",
+      "hs": "2309 9010",
+      "mat": "Feed 0.50mm",
+      "perKg": 0.00211864406779661,
+      "stage": "Hatchery",
+      "sub": "hatchery",
+      "uom": "Kg"
+    },
+    {
+      "annual": 43200,
+      "grp": "Fish Feed",
+      "hs": "2309 9010",
+      "mat": "Feed 1.50mm",
+      "perKg": 0.020338983050847456,
+      "stage": "Hatchery",
+      "sub": "hatchery",
+      "uom": "Kg"
+    },
+    {
+      "annual": 21600,
+      "grp": "Fish Feed",
+      "hs": "2309 9010",
+      "mat": "Feed 2.00mm",
+      "perKg": 0.010169491525423728,
+      "stage": "Hatchery",
+      "sub": "hatchery",
+      "uom": "Kg"
+    },
+    {
+      "annual": 108000,
+      "grp": "Fish Feed",
+      "hs": "2309 9010",
+      "mat": "Feed 3.00mm",
+      "perKg": 0.05084745762711865,
+      "stage": "Hatchery",
+      "sub": "hatchery",
+      "uom": "Kg"
+    },
+    {
+      "annual": 990,
+      "grp": "",
+      "hs": "3002 9000",
+      "mat": "Vaccine bottle",
+      "perKg": 0.00046610169491525426,
+      "stage": "Hatchery",
+      "sub": "",
+      "uom": "Bottles"
+    },
+    {
+      "annual": 4248000,
+      "grp": "Fish Feed",
+      "hs": "2309 9010",
+      "mat": "Marine Fish Feed (grow-out, FCR 2)",
+      "perKg": 2,
+      "stage": "Grow-out",
+      "sub": "marine",
+      "uom": "Kg"
+    }
+  ],
+  "name": "TIEP Approval 2024/25",
+  "notes": "Checked against the approval PDF on 12 Nov 2026: every quantity, yield and the FCR agree. Per-kg ratios = annual approval quantity ÷ 2,124,000 kg edible fish (RotiGrow 1 L : 2,832 kg, hatchery feed 83 kg / 1,000 kg). The approval ran 27.06.2024–26.06.2025; it is applied to all sales up to 31.08.2025, the day before the 2025/26 approval, so earlier sales and the Jul–Aug 2025 gap still calculate.",
+  "short": "TIEP 2024/25",
+  "source": "TIEP Approval 2024-2025 (recommended 27.06.2024, valid one year), Annexures FF 01–03; first loaded from TIEP_CLaim_Standards.xlsx",
+  "to": "2025-08-31",
+  "yields": [
+    {
+      "hs": "0302 9900 (fresh)",
+      "product": "Uncleaned Fish (Whole round)",
+      "yield": 1
+    },
+    {
+      "hs": "0302 9900 (fresh)",
+      "product": "Gilled and Gutted",
+      "yield": 0.9
+    },
+    {
+      "hs": "0302 9900 (fresh)",
+      "product": "Gilled, Gutted and Scaled",
+      "yield": 0.88
+    },
+    {
+      "hs": "0304 9900 (frozen)",
+      "product": "Boat Cut 400-500g",
+      "yield": 0.7
+    },
+    {
+      "hs": "0304 9900 (frozen)",
+      "product": "Butterfly Cut",
+      "yield": 0.6
+    },
+    {
+      "hs": "0304 9900 (frozen)",
+      "product": "Skin On Fillets",
+      "yield": 0.46
+    },
+    {
+      "hs": "0304 9900 (frozen)",
+      "product": "Skinless Fillets 200/300",
+      "yield": 0.4
+    },
+    {
+      "hs": "0304 9900 (fresh)",
+      "product": "Skin On D-Trimmed Fillets 10oz+",
+      "yield": 0.4
+    },
+    {
+      "hs": "0304 9900 (frozen)",
+      "product": "Skinless Fillets",
+      "yield": 0.4
+    },
+    {
+      "hs": "0304 9900 (frozen)",
+      "product": "Skinless Fillets 100/200",
+      "yield": 0.39
+    },
+    {
+      "hs": "0304 9900 (frozen)",
+      "product": "CC + Portion Bags",
+      "yield": 0.38
+    },
+    {
+      "hs": "0304 9900 (frozen)",
+      "product": "Skin on CC Portions 170-190",
+      "yield": 0.32
+    },
+    {
+      "hs": "0304 9900 (fresh & frozen)",
+      "product": "Skin On CC Portions 8oz",
+      "yield": 0.32
+    }
+  ]
+}

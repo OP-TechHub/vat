@@ -1,0 +1,41 @@
+{
+  "bad": 0,
+  "cusdec": "",
+  "date": "2026-08-21",
+  "docs": {},
+  "exc": 0,
+  "invNo": "EXP-1867",
+  "lines": [
+    {
+      "amount": 2387.5,
+      "code": "EXPORT064",
+      "desc": "Frozen skin on fillets 250g-500g 15% GLZ",
+      "n": 1,
+      "price": 9.55,
+      "qty": 250,
+      "qtyIn": 250,
+      "status": "Invoice cancelled",
+      "uomIn": "KG"
+    }
+  ],
+  "mats": [],
+  "pl": {
+    "amountLKR": 775722.63,
+    "consignee": "International Food Solution Pvt.Ltd",
+    "docType": "Export sales list",
+    "orderNo": "EXP-1867",
+    "totAmount": 2387.5
+  },
+  "savedAt": "2026-11-20T08:40:56.917Z",
+  "savedBy": "u_h3jBE0QqDy6T5npXelhT9w",
+  "source": "Business Central",
+  "status": "void",
+  "tot": {
+    "amount": 2387.5,
+    "mat": {},
+    "qty": 250,
+    "raw": 0
+  },
+  "type": "Export",
+  "voidRef": "PSCRM-000189"
+}

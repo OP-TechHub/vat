@@ -1,0 +1,41 @@
+{
+  "bad": 0,
+  "cusdec": "",
+  "date": "2025-11-02",
+  "docs": {},
+  "exc": 0,
+  "invNo": "IE-00074",
+  "lines": [
+    {
+      "amount": 0,
+      "code": "LOC58",
+      "desc": "IE - Whole Round Barramundi",
+      "n": 1,
+      "price": 0,
+      "qty": 1000,
+      "qtyIn": 1000,
+      "status": "Invoice cancelled",
+      "uomIn": "KG"
+    }
+  ],
+  "mats": [],
+  "pl": {
+    "amountLKR": 4000,
+    "consignee": "Global Sea Foods (Pvt) Ltd - $",
+    "docType": "Export sales list",
+    "orderNo": "IE-00082",
+    "totAmount": 0
+  },
+  "savedAt": "2026-11-20T08:40:56.151Z",
+  "savedBy": "u_h3jBE0QqDy6T5npXelhT9w",
+  "source": "Business Central",
+  "status": "void",
+  "tot": {
+    "amount": 0,
+    "mat": {},
+    "qty": 1000,
+    "raw": 0
+  },
+  "type": "Export",
+  "voidRef": "PSCRM-000099"
+}

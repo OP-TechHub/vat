@@ -1,0 +1,19 @@
+{
+  "cat": "Raw Material",
+  "cusdec": "S 16604",
+  "cval": 72428871,
+  "date": "2026-10-08",
+  "desc": "FISH FEED",
+  "dutyTotal": 9415755,
+  "fy": "FY 2026/27",
+  "grp": "Fish Feed",
+  "hs": "23099010",
+  "impReg": "292/2026",
+  "item": 1,
+  "month": "Oct 2026",
+  "qty": 168000,
+  "rem": "Added from TIEP logbook (Imp Reg 292/2026).",
+  "req": "Yes",
+  "src": "logbook",
+  "uom": "KGM"
+}

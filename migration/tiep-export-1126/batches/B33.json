@@ -1,0 +1,14 @@
+{
+  "cancelCusdec": "",
+  "cancelDate": "",
+  "dutyAmount": null,
+  "dutyPaidLines": [],
+  "end": "",
+  "name": "Batch 33",
+  "notes": "Dates and quantity not yet known. Plan uses an Artemia ratio of 1:10174 for this batch.",
+  "ref": "LS-B33",
+  "soldQty": null,
+  "source": "Batch_Wise_Local_Sales_Duty_Calculation.xlsx",
+  "start": "",
+  "status": "Pending duty payment"
+}

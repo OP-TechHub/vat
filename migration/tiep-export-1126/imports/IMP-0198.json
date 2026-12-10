@@ -1,0 +1,19 @@
+{
+  "cat": "Raw Material",
+  "cusdec": "S 20366",
+  "cval": 343396,
+  "date": "2024-07-23",
+  "desc": "ENRICHMENT",
+  "dutyTotal": 9444,
+  "fy": "FY 2024/25",
+  "grp": "Enrichment",
+  "hs": "29379000",
+  "impReg": "167/2024",
+  "item": 1,
+  "month": "Jul 2024",
+  "qty": 9,
+  "rem": "Added from TIEP logbook (Imp Reg 167/2024).",
+  "req": "Yes",
+  "src": "logbook",
+  "uom": "LTR"
+}

@@ -1,0 +1,19 @@
+{
+  "cat": "Raw Material",
+  "cusdec": "S 13651",
+  "cval": 692801,
+  "date": "2025-05-19",
+  "desc": "ENRICHMENT",
+  "dutyTotal": 19053,
+  "fy": "FY 2025/26",
+  "grp": "Enrichment",
+  "hs": "29379000",
+  "impReg": "217/2025",
+  "item": 1,
+  "month": "May 2025",
+  "qty": 27,
+  "rem": "Added from TIEP logbook (Imp Reg 217/2025).",
+  "req": "Yes",
+  "src": "logbook",
+  "uom": "KGM"
+}

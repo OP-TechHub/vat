@@ -1,0 +1,18 @@
+{
+  "cat": "Raw Material",
+  "cusdec": "S 23688",
+  "cval": 50000777,
+  "date": "2022-11-15",
+  "desc": "FISH FEED",
+  "dutyTotal": 6500102,
+  "fy": "FY 2022/23",
+  "grp": "Fish Feed",
+  "hs": "23099010",
+  "item": 1,
+  "month": "Nov 2022",
+  "qty": 82500,
+  "rem": "Added from TIEP logbook. Logbook summary row flagged 0 and its sheet is blank: check whether this entry is live.",
+  "req": "Confirm",
+  "src": "logbook",
+  "uom": "KGM"
+}

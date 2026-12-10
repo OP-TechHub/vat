@@ -1,0 +1,14 @@
+{
+  "cancelCusdec": "I 2805",
+  "cancelDate": "2025-07-14",
+  "dutyAmount": 16343282,
+  "dutyPaidLines": [],
+  "end": "2024-01-01",
+  "name": "Batch 28",
+  "notes": "Summary sheet duty 16,343,282; line total 16,320,544.",
+  "ref": "LS-B28",
+  "soldQty": 51312.03,
+  "source": "Batch_Wise_Local_Sales_Duty_Calculation.xlsx",
+  "start": "2023-04-01",
+  "status": "Duty paid"
+}

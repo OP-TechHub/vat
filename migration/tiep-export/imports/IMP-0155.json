@@ -1,0 +1,18 @@
+{
+  "cat": "Raw Material",
+  "cusdec": "S 23352",
+  "cval": 6303247,
+  "date": "2022-11-10",
+  "desc": "FISH FEED",
+  "dutyTotal": 4646154,
+  "fy": "FY 2022/23",
+  "grp": "Fish Feed",
+  "hs": "23099010",
+  "item": 1,
+  "month": "Nov 2022",
+  "qty": 430,
+  "rem": "Added from TIEP logbook. Logbook duty 4,646,154 is the same figure as S 22829 and looks copied (430 kg, value 6,303,247): check the CusDec.",
+  "req": "Yes",
+  "src": "logbook",
+  "uom": "KGM"
+}

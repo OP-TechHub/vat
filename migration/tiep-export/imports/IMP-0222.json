@@ -1,0 +1,19 @@
+{
+  "cat": "Raw Material",
+  "cusdec": "S 14196",
+  "cval": 2516073,
+  "date": "2026-08-28",
+  "desc": "ARTEMIA",
+  "dutyTotal": 327091,
+  "fy": "FY 2026/27",
+  "grp": "Artemia",
+  "hs": "23099020",
+  "impReg": "286/2026",
+  "item": 2,
+  "month": "Aug 2026",
+  "qty": 45.9,
+  "rem": "Added from TIEP logbook (Imp Reg 286/2026).",
+  "req": "Yes",
+  "src": "logbook",
+  "uom": "KGM"
+}

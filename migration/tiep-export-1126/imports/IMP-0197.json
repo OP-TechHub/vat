@@ -1,0 +1,19 @@
+{
+  "cat": "Raw Material",
+  "cusdec": "S 17915",
+  "cval": 3395399,
+  "date": "2024-06-28",
+  "desc": "MICROALGAE",
+  "dutyTotal": 789431,
+  "fy": "FY 2024/25",
+  "grp": "Microalgae",
+  "hs": "12122900",
+  "impReg": "166/2024",
+  "item": 1,
+  "month": "Jun 2024",
+  "qty": 150,
+  "rem": "Added from TIEP logbook (Imp Reg 166/2024).",
+  "req": "Yes",
+  "src": "logbook",
+  "uom": "LTR"
+}

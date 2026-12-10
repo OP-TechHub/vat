@@ -1,0 +1,19 @@
+{
+  "cat": "Raw Material",
+  "cusdec": "S 27311",
+  "cval": 4670426,
+  "date": "2025-10-24",
+  "desc": "FINGERLING",
+  "dutyTotal": 607156,
+  "fy": "FY 2025/26",
+  "grp": "Fingerlings",
+  "hs": "03019900",
+  "impReg": "256/2025",
+  "item": 1,
+  "month": "Oct 2025",
+  "qty": 100000,
+  "rem": "Added from TIEP logbook (Imp Reg 256/2025).",
+  "req": "Yes",
+  "src": "logbook",
+  "uom": "PC"
+}

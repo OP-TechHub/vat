@@ -1,0 +1,18 @@
+{
+  "cat": "Consumable",
+  "cusdec": "S 5065",
+  "cval": 2508894,
+  "date": "2023-03-08",
+  "desc": "BAG",
+  "dutyTotal": 1354805,
+  "fy": "FY 2022/23",
+  "grp": "Packaging",
+  "hs": "39232190",
+  "item": 1,
+  "month": "Mar 2023",
+  "qty": 40000,
+  "rem": "Added from TIEP logbook.",
+  "req": "Yes",
+  "src": "logbook",
+  "uom": "PC"
+}

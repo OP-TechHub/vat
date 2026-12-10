@@ -1,0 +1,52 @@
+{
+  "bad": 0,
+  "cusdec": "",
+  "date": "2025-08-02",
+  "docs": {},
+  "exc": 0,
+  "invNo": "PSI/EXP/000020",
+  "lines": [
+    {
+      "amount": 83128.5,
+      "code": "EXPORT011",
+      "desc": "Barramundi Fillets with smoked S&P glaze, skin-on 350 g ASC-C-43724 - 8955",
+      "n": 1,
+      "price": 13.05,
+      "qty": 6370,
+      "qtyIn": 6370,
+      "status": "Invoice cancelled",
+      "uomIn": "KG"
+    },
+    {
+      "amount": 3400,
+      "code": "SE0031",
+      "desc": "Freight Charges",
+      "n": 2,
+      "price": 3400,
+      "qty": 1,
+      "qtyIn": 1,
+      "status": "Invoice cancelled",
+      "uomIn": "NOS"
+    }
+  ],
+  "mats": [],
+  "pl": {
+    "amountLKR": 25949897.15,
+    "consignee": "Pacific West Foods Australia Pty Ltd",
+    "docType": "Export sales list",
+    "orderNo": "1732/EXP/OP",
+    "totAmount": 86528.5
+  },
+  "savedAt": "2026-11-20T08:40:53.681Z",
+  "savedBy": "u_h3jBE0QqDy6T5npXelhT9w",
+  "source": "Business Central",
+  "status": "void",
+  "tot": {
+    "amount": 86528.5,
+    "mat": {},
+    "qty": 6371,
+    "raw": 0
+  },
+  "type": "Export",
+  "voidRef": "PSCRM-000057"
+}

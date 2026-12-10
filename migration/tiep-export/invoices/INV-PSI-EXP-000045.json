@@ -1,0 +1,52 @@
+{
+  "bad": 0,
+  "cusdec": "",
+  "date": "2025-08-15",
+  "docs": {},
+  "exc": 0,
+  "invNo": "PSI/EXP/000045",
+  "lines": [
+    {
+      "amount": 2600,
+      "code": "EXPORT036",
+      "desc": "Barramundi Whole Round Gill Bled (1.5 kg to 2 kg)",
+      "n": 1,
+      "price": 4,
+      "qty": 650,
+      "qtyIn": 650,
+      "status": "Invoice cancelled",
+      "uomIn": "KG"
+    },
+    {
+      "amount": 26000,
+      "code": "EXPORT036",
+      "desc": "Barramundi Whole Round Gill Bled (1 kg to 1.5 kg)",
+      "n": 2,
+      "price": 4,
+      "qty": 6500,
+      "qtyIn": 6500,
+      "status": "Invoice cancelled",
+      "uomIn": "KG"
+    }
+  ],
+  "mats": [],
+  "pl": {
+    "amountLKR": 8577140,
+    "consignee": "Chapman's Seafood Company",
+    "docType": "Export sales list",
+    "orderNo": "1666/EXP/OP",
+    "totAmount": 28600
+  },
+  "savedAt": "2026-11-20T08:40:55.822Z",
+  "savedBy": "u_h3jBE0QqDy6T5npXelhT9w",
+  "source": "Business Central",
+  "status": "void",
+  "tot": {
+    "amount": 28600,
+    "mat": {},
+    "qty": 7150,
+    "raw": 0
+  },
+  "type": "Export",
+  "voidRef": "PSCRM-000083"
+}

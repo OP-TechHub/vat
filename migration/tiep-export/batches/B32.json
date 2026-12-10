@@ -1,0 +1,14 @@
+{
+  "cancelCusdec": "",
+  "cancelDate": "",
+  "dutyAmount": null,
+  "dutyPaidLines": [],
+  "end": "2026-03-01",
+  "name": "Batch 32",
+  "notes": "Raw-material lines from the Batch 32 cancellation sheet (11 Nov 2026).",
+  "ref": "LS-B32",
+  "soldQty": 25912.73,
+  "source": "Batch_Wise_Local_Sales_Duty_Calculation.xlsx",
+  "start": "2025-09-01",
+  "status": "Pending duty payment"
+}

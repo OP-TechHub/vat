@@ -1,0 +1,41 @@
+{
+  "bad": 0,
+  "cusdec": "",
+  "date": "2026-01-02",
+  "docs": {},
+  "exc": 0,
+  "invNo": "EXP-1817",
+  "lines": [
+    {
+      "amount": 85000,
+      "code": "EXPORT026",
+      "desc": "Barramundi Swimming Bladders - Uncleaned",
+      "n": 1,
+      "price": 10,
+      "qty": 8500,
+      "qtyIn": 8500,
+      "status": "Invoice cancelled",
+      "uomIn": "KG"
+    }
+  ],
+  "mats": [],
+  "pl": {
+    "amountLKR": 25462600,
+    "consignee": "Jolli Earth International Sdn Bhd",
+    "docType": "Export sales list",
+    "orderNo": "EXP-1817",
+    "totAmount": 85000
+  },
+  "savedAt": "2026-11-20T08:40:56.543Z",
+  "savedBy": "u_h3jBE0QqDy6T5npXelhT9w",
+  "source": "Business Central",
+  "status": "void",
+  "tot": {
+    "amount": 85000,
+    "mat": {},
+    "qty": 8500,
+    "raw": 0
+  },
+  "type": "Export",
+  "voidRef": "PSCRM-000118"
+}

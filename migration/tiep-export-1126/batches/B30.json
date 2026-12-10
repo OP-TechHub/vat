@@ -1,0 +1,25 @@
+{
+  "cancelCusdec": "",
+  "cancelDate": "",
+  "dutyAmount": null,
+  "dutyPaidLines": [
+    {
+      "cusdec": "I 30831",
+      "date": "2025-02-23",
+      "hs": "23099010",
+      "importId": "IMP-0007",
+      "item": "Marine Fish Feed",
+      "qty": 63000,
+      "ratioText": "1:2KG",
+      "uom": "KGM"
+    }
+  ],
+  "end": "2025-03-01",
+  "name": "Batch 30",
+  "notes": "",
+  "ref": "LS-B30",
+  "soldQty": 72678.09,
+  "source": "Batch_Wise_Local_Sales_Duty_Calculation.xlsx",
+  "start": "2024-05-01",
+  "status": "Pending duty payment"
+}

@@ -1,0 +1,14 @@
+{
+  "addedAt": "2026-11-21T15:00:00Z",
+  "code": "EXPORT006",
+  "date": "2025-06-08",
+  "exportE": "E 26876",
+  "invNo": "E21366",
+  "mud": "1693",
+  "mudDesc": "Baramundi Whole Round",
+  "notes": "Printed yield 0.032; whole fish 13 kg = 32%",
+  "qty": 4.16,
+  "src": "JUNE_2025_MUD.zip",
+  "yieldPrinted": 0.032,
+  "yieldUsed": 0.32
+}

@@ -1,0 +1,15 @@
+{
+  "exportSales-2026-11-20": {
+    "at": "2026-11-20T06:07:29.405Z",
+    "by": "u_h3jBE0QqDy6T5npXelhT9w",
+    "invoices": 164,
+    "kept": 0,
+    "linked": 0,
+    "skus": 82
+  },
+  "exportSalesVoid-2026-11-20": {
+    "at": "2026-11-20T08:40:57.233Z",
+    "by": "u_h3jBE0QqDy6T5npXelhT9w",
+    "invoices": 14
+  }
+}
