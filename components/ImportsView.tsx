@@ -19,7 +19,7 @@ import { fmt, mLabel, sum } from "@/lib/format";
 import { CUSTOMS_DOC_KINDS } from "@/lib/customsDocs";
 import { customsEntryMonth } from "@/lib/matchDocuments";
 import { updateCustomsEntry } from "@/lib/data";
-import { lineKey } from "@/lib/tiep/model";
+import { entryDate, lineKey } from "@/lib/tiep/model";
 import { useFeedInvoiceRead } from "./tiep/useFeedInvoiceRead";
 import type { CustomsEditable, CustomsEntry } from "@/lib/types";
 
@@ -104,8 +104,10 @@ export default function ImportsView({ mode = "vat" }: { mode?: "vat" | "register
       ? async (entry, kind, file, path) => {
           if (kind !== "invoice" && kind !== "all") return;
           const cd = (c: string) => c.replace(/\s+/g, "").toLowerCase();
-          const y = (entry.cusdec_date ?? "").slice(0, 4);
-          const same = entries.filter((e) => cd(e.cusdec_no) === cd(entry.cusdec_no) && (e.cusdec_date ?? "").slice(0, 4) === y);
+          // The year as the TIEP register reads it (YYYY-MM-DD, DD/MM/YYYY or only the month).
+          const yr = (e: CustomsEntry) => (entryDate(e).date ?? "").slice(0, 4);
+          const y = yr(entry);
+          const same = entries.filter((e) => cd(e.cusdec_no) === cd(entry.cusdec_no) && yr(e) === y);
           const feed = same.some((e) => /feed/i.test(e.description ?? "") || /^2309/.test((e.hs_code ?? "").replace(/\D/g, "")));
           const kg = same.filter((e) => /kg|kilo/i.test(e.uom ?? ""));
           await feedRead.read(
