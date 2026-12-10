@@ -68,6 +68,65 @@ export async function saveCusdocLines(sb: Db, userId: string, docId: string, lin
 }
 
 /**
+ * Save the lines read off a CusDec's commercial invoice: update its cusdoc (keeping the sub groups chosen on lines
+ * of the same product, and the files already attached) or create it. RLS: Import Register edit.
+ */
+export async function saveCusdocRead(
+  sb: Db,
+  companyId: string,
+  userId: string,
+  existing: Cusdoc | null,
+  head: { cusdec: string; year: number | null; regKeys: string[]; supplier: string; hs?: string; invNo?: string },
+  read: { lines: CusdocLine[]; totalKg: number; status: "match" | "check" | "missing"; check: string },
+  file: { path: string; name: string },
+) {
+  const now = new Date().toISOString();
+  const src = "commercial invoice (Import Register)";
+  if (existing) {
+    const own = new Map(existing.lines.filter((l) => l.sg).map((l) => [l.product, l.sg]));
+    const lines = read.lines.map((l) => (own.has(l.product) ? { ...l, sg: own.get(l.product) } : l));
+    const files = (existing.files ?? []).some((f) => f.path === file.path) ? existing.files : [...(existing.files ?? []), { ...file, at: now, src }];
+    const { error } = await sb
+      .from("tiep_cusdocs")
+      .update({
+        lines,
+        supplier: head.supplier || existing.supplier,
+        inv_no: existing.inv_no || head.invNo || null,
+        reg_keys: [...new Set([...(existing.reg_keys ?? []), ...head.regKeys])],
+        total_kg: read.totalKg || null,
+        total_unit: read.totalKg ? "kg" : null,
+        status: read.status,
+        check: read.check,
+        files,
+        updated_at: now,
+        updated_by: userId,
+      })
+      .eq("id", existing.id);
+    if (error) throw new Error(error.message);
+    return;
+  }
+  const { error } = await sb.from("tiep_cusdocs").insert({
+    company_id: companyId,
+    cusdec: head.cusdec,
+    year: head.year,
+    reg_keys: head.regKeys,
+    supplier: head.supplier || null,
+    inv_no: head.invNo || null,
+    hs: head.hs || null,
+    lines: read.lines,
+    total_kg: read.totalKg || null,
+    total_unit: read.totalKg ? "kg" : null,
+    status: read.status,
+    check: read.check,
+    files: [{ ...file, at: now, src }],
+    src: "read from commercial invoice",
+    added_from: "Import Register",
+    created_by: userId,
+  });
+  if (error) throw new Error(error.message);
+}
+
+/**
  * Attach invoice files under a CusDec: append them to its cusdoc (adding the import lines to it), or create the
  * cusdoc for the CusDec and year.
  */

@@ -1,0 +1,259 @@
+{
+ "collection": "feedmap",
+ "exportedAt": "2026-12-09",
+ "count": 28,
+ "documents": [
+  {
+   "id": "FM-adm-archer-daniels-midland-vn-nutrilis-marine-1-2-mm-25-kg-bag",
+   "item": "Nutrilis Marine 1 - 2 mm (25 kg bag)",
+   "supplier": "ADM (Archer Daniels Midland VN)",
+   "sg": "Hatchery and Nursery Feed",
+   "at": "2026-12-08T10:45:00Z",
+   "by": "",
+   "src": "TIEP_Fish_Feed_Entries_and_Items.xlsx (Items sheet, 08 Dec 2026)"
+  },
+  {
+   "id": "FM-adm-archer-daniels-midland-vn-nutrilis-marine-1-5-mm-25-kg-bag",
+   "item": "Nutrilis Marine 1 - 5 mm (25 kg bag)",
+   "supplier": "ADM (Archer Daniels Midland VN)",
+   "sg": "Marine Fish Feed",
+   "at": "2026-12-08T10:45:00Z",
+   "by": "",
+   "src": "TIEP_Fish_Feed_Entries_and_Items.xlsx (Items sheet, 08 Dec 2026)"
+  },
+  {
+   "id": "FM-adm-archer-daniels-midland-vn-nutrilis-marine-2-10-mm-25-kg-bag",
+   "item": "Nutrilis Marine 2 - 10 mm (25 kg bag)",
+   "supplier": "ADM (Archer Daniels Midland VN)",
+   "sg": "Marine Fish Feed",
+   "at": "2026-12-08T10:45:00Z",
+   "by": "",
+   "src": "TIEP_Fish_Feed_Entries_and_Items.xlsx (Items sheet, 08 Dec 2026)"
+  },
+  {
+   "id": "FM-adm-archer-daniels-midland-vn-nutrilis-marine-3-13-mm-25-kg-bag",
+   "item": "Nutrilis Marine 3 - 13 mm (25 kg bag)",
+   "supplier": "ADM (Archer Daniels Midland VN)",
+   "sg": "Marine Fish Feed",
+   "at": "2026-12-08T10:45:00Z",
+   "by": "",
+   "src": "TIEP_Fish_Feed_Entries_and_Items.xlsx (Items sheet, 08 Dec 2026)"
+  },
+  {
+   "id": "FM-adm-archer-daniels-midland-vn-nutrilis-marine-3-7-mm-25-kg-bag",
+   "item": "Nutrilis Marine 3 - 7 mm (25 kg bag)",
+   "supplier": "ADM (Archer Daniels Midland VN)",
+   "sg": "Marine Fish Feed",
+   "at": "2026-12-08T10:45:00Z",
+   "by": "",
+   "src": "TIEP_Fish_Feed_Entries_and_Items.xlsx (Items sheet, 08 Dec 2026)"
+  },
+  {
+   "id": "FM-growel-feeds-india-nutrila-sinking-pellet-43-20-10-0-mm-20-kg-bag",
+   "item": "Nutrila sinking pellet 43/20, 10.0 mm (20 kg bag)",
+   "supplier": "Growel Feeds (India)",
+   "sg": "Marine Fish Feed",
+   "at": "2026-12-08T10:45:00Z",
+   "by": "",
+   "src": "TIEP_Fish_Feed_Entries_and_Items.xlsx (Items sheet, 08 Dec 2026)"
+  },
+  {
+   "id": "FM-growel-feeds-india-nutrila-sinking-pellet-43-20-8-0-mm-20-kg-bag",
+   "item": "Nutrila sinking pellet 43/20, 8.0 mm (20 kg bag)",
+   "supplier": "Growel Feeds (India)",
+   "sg": "Marine Fish Feed",
+   "at": "2026-12-08T10:45:00Z",
+   "by": "",
+   "src": "TIEP_Fish_Feed_Entries_and_Items.xlsx (Items sheet, 08 Dec 2026)"
+  },
+  {
+   "id": "FM-growel-feeds-india-nutrila-sinking-pellet-45-14-10-0-mm-20-kg-bag",
+   "item": "Nutrila sinking pellet 45/14, 10.0 mm (20 kg bag)",
+   "supplier": "Growel Feeds (India)",
+   "sg": "Marine Fish Feed",
+   "at": "2026-12-08T10:45:00Z",
+   "by": "",
+   "src": "TIEP_Fish_Feed_Entries_and_Items.xlsx (Items sheet, 08 Dec 2026)"
+  },
+  {
+   "id": "FM-growel-feeds-india-nutrila-sinking-pellet-45-14-8-0-mm-20-kg-bag",
+   "item": "Nutrila sinking pellet 45/14, 8.0 mm (20 kg bag)",
+   "supplier": "Growel Feeds (India)",
+   "sg": "Marine Fish Feed",
+   "at": "2026-12-08T10:45:00Z",
+   "by": "",
+   "src": "TIEP_Fish_Feed_Entries_and_Items.xlsx (Items sheet, 08 Dec 2026)"
+  },
+  {
+   "id": "FM-growel-feeds-india-nutrila-sinking-pellet-46-14-3-0-mm-20-kg-bag",
+   "item": "Nutrila sinking pellet 46/14, 3.0 mm (20 kg bag)",
+   "supplier": "Growel Feeds (India)",
+   "sg": "Hatchery and Nursery Feed",
+   "at": "2026-12-08T10:45:00Z",
+   "by": "",
+   "src": "TIEP_Fish_Feed_Entries_and_Items.xlsx (Items sheet, 08 Dec 2026)"
+  },
+  {
+   "id": "FM-growel-feeds-india-nutrila-sinking-pellet-46-14-6-0-mm-20-kg-bag",
+   "item": "Nutrila sinking pellet 46/14, 6.0 mm (20 kg bag)",
+   "supplier": "Growel Feeds (India)",
+   "sg": "Marine Fish Feed",
+   "at": "2026-12-08T10:45:00Z",
+   "by": "",
+   "src": "TIEP_Fish_Feed_Entries_and_Items.xlsx (Items sheet, 08 Dec 2026)"
+  },
+  {
+   "id": "FM-growel-feeds-india-nutrila-sinking-pellet-50-14-1-6-mm-20-kg-bag",
+   "item": "Nutrila sinking pellet 50/14, 1.6 mm (20 kg bag)",
+   "supplier": "Growel Feeds (India)",
+   "sg": "Hatchery and Nursery Feed",
+   "at": "2026-12-08T10:45:00Z",
+   "by": "",
+   "src": "TIEP_Fish_Feed_Entries_and_Items.xlsx (Items sheet, 08 Dec 2026)"
+  },
+  {
+   "id": "FM-growel-feeds-india-nutrila-sinking-pellet-50-14-1-8-mm-20-kg-bag",
+   "item": "Nutrila sinking pellet 50/14, 1.8 mm (20 kg bag)",
+   "supplier": "Growel Feeds (India)",
+   "sg": "Hatchery and Nursery Feed",
+   "at": "2026-12-08T10:45:00Z",
+   "by": "",
+   "src": "TIEP_Fish_Feed_Entries_and_Items.xlsx (Items sheet, 08 Dec 2026)"
+  },
+  {
+   "id": "FM-growel-feeds-india-nutrila-sinking-pellet-50-16-1-6-mm-20-kg-bag",
+   "item": "Nutrila sinking pellet 50/16, 1.6 mm (20 kg bag)",
+   "supplier": "Growel Feeds (India)",
+   "sg": "Hatchery and Nursery Feed",
+   "at": "2026-12-08T10:45:00Z",
+   "by": "",
+   "src": "TIEP_Fish_Feed_Entries_and_Items.xlsx (Items sheet, 08 Dec 2026)"
+  },
+  {
+   "id": "FM-growel-feeds-india-nutrila-sinking-pellet-50-16-1-8-mm-20-kg-bag",
+   "item": "Nutrila sinking pellet 50/16, 1.8 mm (20 kg bag)",
+   "supplier": "Growel Feeds (India)",
+   "sg": "Hatchery and Nursery Feed",
+   "at": "2026-12-08T10:45:00Z",
+   "by": "",
+   "src": "TIEP_Fish_Feed_Entries_and_Items.xlsx (Items sheet, 08 Dec 2026)"
+  },
+  {
+   "id": "FM-pacific-trading-co-japan-otohime-a1",
+   "item": "Otohime A1",
+   "supplier": "Pacific Trading Co. (Japan)",
+   "sg": "Hatchery and Nursery Feed",
+   "at": "2026-12-08T10:45:00Z",
+   "by": "",
+   "src": "TIEP_Fish_Feed_Entries_and_Items.xlsx (Items sheet, 08 Dec 2026)"
+  },
+  {
+   "id": "FM-pacific-trading-co-japan-otohime-b1",
+   "item": "Otohime B1",
+   "supplier": "Pacific Trading Co. (Japan)",
+   "sg": "Hatchery and Nursery Feed",
+   "at": "2026-12-08T10:45:00Z",
+   "by": "",
+   "src": "TIEP_Fish_Feed_Entries_and_Items.xlsx (Items sheet, 08 Dec 2026)"
+  },
+  {
+   "id": "FM-pacific-trading-co-japan-otohime-b2",
+   "item": "Otohime B2",
+   "supplier": "Pacific Trading Co. (Japan)",
+   "sg": "Hatchery and Nursery Feed",
+   "at": "2026-12-08T10:45:00Z",
+   "by": "",
+   "src": "TIEP_Fish_Feed_Entries_and_Items.xlsx (Items sheet, 08 Dec 2026)"
+  },
+  {
+   "id": "FM-pacific-trading-co-japan-otohime-c1",
+   "item": "Otohime C1",
+   "supplier": "Pacific Trading Co. (Japan)",
+   "sg": "Hatchery and Nursery Feed",
+   "at": "2026-12-08T10:45:00Z",
+   "by": "",
+   "src": "TIEP_Fish_Feed_Entries_and_Items.xlsx (Items sheet, 08 Dec 2026)"
+  },
+  {
+   "id": "FM-reed-mariculture-usa-otohime-a1",
+   "item": "Otohime A1",
+   "supplier": "Reed Mariculture (USA)",
+   "sg": "Hatchery and Nursery Feed",
+   "at": "2026-12-08T10:45:00Z",
+   "by": "",
+   "src": "TIEP_Fish_Feed_Entries_and_Items.xlsx (Items sheet, 08 Dec 2026)"
+  },
+  {
+   "id": "FM-reed-mariculture-usa-otohime-b1",
+   "item": "Otohime B1",
+   "supplier": "Reed Mariculture (USA)",
+   "sg": "Hatchery and Nursery Feed",
+   "at": "2026-12-08T10:45:00Z",
+   "by": "",
+   "src": "TIEP_Fish_Feed_Entries_and_Items.xlsx (Items sheet, 08 Dec 2026)"
+  },
+  {
+   "id": "FM-skretting-france-ori-one-1-5-kg",
+   "item": "Ori One 1.5 kg",
+   "supplier": "Skretting France",
+   "sg": "Hatchery and Nursery Feed",
+   "at": "2026-12-08T10:45:00Z",
+   "by": "",
+   "src": "TIEP_Fish_Feed_Entries_and_Items.xlsx (Items sheet, 08 Dec 2026)"
+  },
+  {
+   "id": "FM-skretting-nutreco-vietnam-stella-b10",
+   "item": "Stella B10",
+   "supplier": "Skretting (Nutreco Vietnam)",
+   "sg": "Marine Fish Feed",
+   "at": "2026-12-08T10:45:00Z",
+   "by": "",
+   "src": "TIEP_Fish_Feed_Entries_and_Items.xlsx (Items sheet, 08 Dec 2026)"
+  },
+  {
+   "id": "FM-skretting-nutreco-vietnam-stella-b2",
+   "item": "Stella B2",
+   "supplier": "Skretting (Nutreco Vietnam)",
+   "sg": "Hatchery and Nursery Feed",
+   "at": "2026-12-08T10:45:00Z",
+   "by": "",
+   "src": "TIEP_Fish_Feed_Entries_and_Items.xlsx (Items sheet, 08 Dec 2026)"
+  },
+  {
+   "id": "FM-skretting-nutreco-vietnam-stella-b2-1",
+   "item": "Stella B2-1",
+   "supplier": "Skretting (Nutreco Vietnam)",
+   "sg": "Hatchery and Nursery Feed",
+   "at": "2026-12-08T10:45:00Z",
+   "by": "",
+   "src": "TIEP_Fish_Feed_Entries_and_Items.xlsx (Items sheet, 08 Dec 2026)"
+  },
+  {
+   "id": "FM-skretting-nutreco-vietnam-stella-b3",
+   "item": "Stella B3",
+   "supplier": "Skretting (Nutreco Vietnam)",
+   "sg": "Hatchery and Nursery Feed",
+   "at": "2026-12-08T10:45:00Z",
+   "by": "",
+   "src": "TIEP_Fish_Feed_Entries_and_Items.xlsx (Items sheet, 08 Dec 2026)"
+  },
+  {
+   "id": "FM-skretting-nutreco-vietnam-stella-b5",
+   "item": "Stella B5",
+   "supplier": "Skretting (Nutreco Vietnam)",
+   "sg": "Marine Fish Feed",
+   "at": "2026-12-08T10:45:00Z",
+   "by": "",
+   "src": "TIEP_Fish_Feed_Entries_and_Items.xlsx (Items sheet, 08 Dec 2026)"
+  },
+  {
+   "id": "FM-skretting-nutreco-vietnam-stella-b7",
+   "item": "Stella B7",
+   "supplier": "Skretting (Nutreco Vietnam)",
+   "sg": "Marine Fish Feed",
+   "at": "2026-12-08T10:45:00Z",
+   "by": "",
+   "src": "TIEP_Fish_Feed_Entries_and_Items.xlsx (Items sheet, 08 Dec 2026)"
+  }
+ ]
+}
