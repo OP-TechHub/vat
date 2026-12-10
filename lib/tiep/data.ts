@@ -4,6 +4,7 @@ import type { CustomsEntry } from "../types";
 import type { SalesInvoice, SalesLine } from "../sales";
 import type { Batch, Cancellation, Cusdoc, FeedMap, ImportExt, SkuItem, Standard, TiepSettings } from "./model";
 import type { InvoiceExt, Mud, MudConfig } from "./invoices";
+import { lpEntries, lpExts, type LocalPurchase } from "../localPurchases";
 
 export interface TiepDocument {
   id: string;
@@ -64,8 +65,11 @@ export interface TiepSettingsFull extends TiepSettings {
 }
 
 export interface TiepData {
+  /** Import Register entries, with the local purchases (Registers › Local Purchase Register) as "Local" lines. */
   entries: CustomsEntry[];
   exts: ImportExt[];
+  /** Local purchases as held (migration 0033). */
+  lps: LocalPurchase[];
   cancels: (Cancellation & { mud_id?: string | null })[];
   batches: Batch[];
   standards: Standard[];
@@ -103,6 +107,7 @@ export const EMPTY_TIEP: TiepData = {
   findings: [],
   cusdocs: [],
   feedmap: [],
+  lps: [],
 };
 
 const all = <T>(sb: Db, table: string, companyId: string, order: string, select = "*") =>
@@ -123,7 +128,7 @@ const later = <T>(p: Promise<T[]>): Promise<T[]> =>
 
 /** Everything the TIEP module works from, for one company. */
 export async function loadTiep(sb: Db, companyId: string): Promise<TiepData> {
-  const [entries, exts, cancels, batches, standards, skus, settings, salesInvoices, salesLines, invExts, muds, documents, mudhist, logbook, findings, cusdocs, feedmap] =
+  const [entries, exts, cancels, batches, standards, skus, settings, salesInvoices, salesLines, invExts, muds, documents, mudhist, logbook, findings, cusdocs, feedmap, lps0] =
     await Promise.all([
       loadCustomsEntries(sb, "import", companyId),
       all<ImportExt>(sb, "tiep_import_ext", companyId, "id"),
@@ -150,11 +155,25 @@ export async function loadTiep(sb: Db, companyId: string): Promise<TiepData> {
       later(all<LogbookFinding>(sb, "tiep_logbook_findings", companyId, "id")),
       later(all<Cusdoc>(sb, "tiep_cusdocs", companyId, "id")),
       later(all<FeedMap>(sb, "tiep_feedmap", companyId, "id")),
+      later(all<LocalPurchase>(sb, "local_purchases", companyId, "entry_date")),
     ]);
+  const n = (v: unknown) => (v == null ? null : Number(v));
+  const lps = lps0.map((x) => ({
+    ...x,
+    quantity: n(x.quantity),
+    value_lkr: n(x.value_lkr),
+    duty_suspended: n(x.duty_suspended),
+    list_bal_qty: n(x.list_bal_qty),
+    list_liability: n(x.list_liability),
+  }));
   if (settings.error) throw new Error(settings.error.message);
   return {
-    entries,
-    exts: exts.map((x) => ({ ...x, list_bal_qty: x.list_bal_qty == null ? null : Number(x.list_bal_qty), list_liability: x.list_liability == null ? null : Number(x.list_liability) })),
+    entries: [...entries, ...lpEntries(lps)],
+    exts: lpExts(
+      lps,
+      exts.map((x) => ({ ...x, list_bal_qty: x.list_bal_qty == null ? null : Number(x.list_bal_qty), list_liability: x.list_liability == null ? null : Number(x.list_liability) })),
+    ),
+    lps,
     // numeric columns can arrive as strings; quantities are summed, so make them numbers.
     cancels: cancels.map((c) => ({ ...c, qty: Number(c.qty) })),
     batches,

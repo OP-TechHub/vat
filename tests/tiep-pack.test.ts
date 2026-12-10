@@ -70,6 +70,16 @@ describe("fish feed sub groups and split lines", () => {
       ["S 200|INV|1~H", 60],
     ]);
   });
+  it("shares duty by quantity even when the invoice lines carry values", () => {
+    // Hatchery 400 kg at USD 1,600, marine 600 kg at USD 1,400: duty 1,000 still shared 40% / 60% by kg.
+    const valued = { ...doc, lines: [{ ...doc.lines[0], value: 1600 }, { ...doc.lines[1], value: 1400 }] };
+    const r = M.buildRegister(entries, exts, [], { periodDays: 365, asAt: "2026-01-01", cusdocs: [valued], feedmap: fmap });
+    const h = r.lines.find((l) => l.key === "S 200|INV|1~H")!;
+    const m = r.lines.find((l) => l.key === "S 200|INV|1~M")!;
+    expect([h.qty, m.qty]).toEqual([400, 600]);
+    expect([h.dsus, m.dsus]).toEqual([400, 600]);
+    expect(h.cval + m.cval).toBeCloseTo(1000, 6);
+  });
   it("does not split a line whose invoice lines are all one sub group", () => {
     const one = { ...doc, lines: [doc.lines[0]] };
     const r = M.buildRegister(entries, exts, [], { periodDays: 365, asAt: "2026-01-01", cusdocs: [one], feedmap: fmap });

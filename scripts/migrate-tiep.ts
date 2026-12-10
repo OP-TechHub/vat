@@ -186,6 +186,8 @@ async function main() {
   const keyOf = new Map<string, { cusdec_no: string; invoice_no: string; item_no: number }>(); // IMP id → line key
   const used = new Set<string>();
   const newEntries: Record<string, unknown>[] = [];
+  // Local purchases (H-series) not in the Import Register go to Registers › Local Purchase Register (0033), not customs_entries.
+  const newLps: Record<string, unknown>[] = [];
   const fills: { id: string; patch: Record<string, unknown> }[] = [];
   const exts: Record<string, unknown>[] = [];
   const diffs: string[] = [];
@@ -246,7 +248,30 @@ async function main() {
         }
         if (Object.keys(patch).length) fills.push({ id: e.id, patch });
       }
-    } else newEntries.push({ company_id: COMPANY, direction: "import", ...key, ...tiepCustoms });
+    } else if (i.lineId === "Local")
+      newLps.push({
+        company_id: COMPANY,
+        entry_no: key.cusdec_no,
+        invoice_no: key.invoice_no,
+        item_no: key.item_no,
+        entry_date: tiepCustoms.cusdec_date,
+        supplier: tiepCustoms.party,
+        hs_code: tiepCustoms.hs_code,
+        description: tiepCustoms.description,
+        grp: txt(i.grp),
+        sub_group: i.grp === "Fish Feed" ? feedName(i.ftype) : null,
+        uom: tiepCustoms.uom,
+        quantity: tiepCustoms.quantity,
+        value_lkr: num(i.cval) || null,
+        duty_suspended: num(i.dutyTotal),
+        ex_date: iso(i.exDate),
+        list_bal_qty: num(i.listBalQty),
+        list_liability: num(i.listLiability),
+        remarks: txt(i.rem),
+        file_name: tiepCustoms.file_name,
+        src: "TIEP app",
+      });
+    else newEntries.push({ company_id: COMPANY, direction: "import", ...key, ...tiepCustoms });
     if (!extDone.has(i._id))
       exts.push({
         company_id: COMPANY,
@@ -272,6 +297,11 @@ async function main() {
   for (const d of diffs.slice(0, 20)) log("   ! " + d);
   if (diffs.length > 20) log(`   ! … ${diffs.length - 20} more quantity differences`);
   await insert("customs_entries", newEntries, "id");
+  log(`   ${newLps.length} local purchase line(s) to Registers › Local Purchase Register.`);
+  if (APPLY && newLps.length) {
+    const { error } = await sb.from("local_purchases").upsert(newLps, { onConflict: "company_id,entry_no,invoice_no,item_no" });
+    if (error) fail(`local_purchases upsert: ${error.message}${/schema cache|does not exist/.test(error.message) ? " (run migration 0033 first)" : ""}`);
+  }
   if (APPLY) for (const f of fills) {
     const { error } = await sb.from("customs_entries").update(f.patch).eq("id", f.id);
     if (error) fail(`customs_entries update: ${error.message}`);

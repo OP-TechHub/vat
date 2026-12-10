@@ -249,6 +249,8 @@ interface Cell {
 interface Ent {
   ek: string;
   cusdec: string;
+  /** A CusDec of both fish feed sub groups shows as two rows: the part's Line ID and sub group ("IMP-0176-H · Hatchery and Nursery Feed"). */
+  part: string;
   date: string | null;
   dn: number;
   sup: string;
@@ -275,6 +277,10 @@ interface Det {
 }
 
 const colKey = (r: Pick<TiepLine, "prod" | "uom">) => r.prod + "|" + r.uom;
+/** Row of a line: its CusDec, or for a split fish feed line its part (marine / hatchery), as in the Import Register. */
+const entKey = (r: Pick<TiepLine, "ek" | "key" | "splitOf">) => (r.splitOf ? r.ek + r.key.slice(r.splitOf.length) : r.ek);
+/** CusDec with its part, for exports. */
+const entName = (e: Ent) => (e.part ? `${e.cusdec} (${e.part})` : e.cusdec);
 const dnOrd = (v: number) => (isNaN(v) ? Infinity : v);
 
 function mxData(
@@ -297,10 +303,11 @@ function mxData(
   const ent = new Map<string, Ent>();
   const colHs: Record<string, Set<string>> = {};
   for (const r of ls) {
-    let e = ent.get(r.ek);
+    const ekey = entKey(r);
+    let e = ent.get(ekey);
     if (!e) {
-      e = { ek: r.ek, cusdec: r.cusdec, date: r.date, dn: r.dn, sup: r.sup, cells: {}, left: 0, plan: 0, prop: 0, pend: false, overdue: false };
-      ent.set(r.ek, e);
+      e = { ek: ekey, part: r.splitOf ? `${r.label} · ${r.ftype ?? ""}` : "", cusdec: r.cusdec, date: r.date, dn: r.dn, sup: r.sup, cells: {}, left: 0, plan: 0, prop: 0, pend: false, overdue: false };
+      ent.set(ekey, e);
     }
     e.left += Math.max(r.left || 0, 0);
     e.plan += r.pqty;
@@ -319,7 +326,7 @@ function mxData(
     c.osv += r.osv;
     if (r.pending) c.pend = true;
   }
-  let ents = [...ent.values()].sort((a, b) => dnOrd(a.dn) - dnOrd(b.dn) || String(a.cusdec).localeCompare(b.cusdec));
+  let ents = [...ent.values()].sort((a, b) => dnOrd(a.dn) - dnOrd(b.dn) || String(a.cusdec).localeCompare(b.cusdec) || a.ek.localeCompare(b.ek));
   if (f.hideBlank)
     ents = ents.filter((e) =>
       cols.some((c) => {
@@ -338,7 +345,7 @@ function mxDetail(e: Ent, lineByKey: Map<string, TiepLine>, posts: Post[], label
   const g = new Map<string, Det>();
   for (const c of posts) {
     const r = lineByKey.get(c.key);
-    if (!r || r.ek !== e.ek) continue;
+    if (!r || entKey(r) !== e.ek) continue;
     const lbk = c.source === "logbook";
     const local = c.type === "local";
     const st = c.status || "Completed";
@@ -510,13 +517,13 @@ export default function TiepEntriesView() {
         for (const c of cols) {
           const v = e.cells[c.k];
           if (!v) continue;
-          out.push([e.cusdec, e.date, e.sup, c.prod, c.uom, c.hs.join(", "), "Total", "", ...SB.map(([k]) => val(v, k))]);
+          out.push([entName(e), e.date, e.sup, c.prod, c.uom, c.hs.join(", "), "Total", "", ...SB.map(([k]) => val(v, k))]);
           if (qmode)
             detail(e)
               .filter((d) => d.k === c.k)
               .forEach((d) =>
                 out.push([
-                  e.cusdec, e.date, e.sup, c.prod, c.uom, c.hs.join(", "),
+                  entName(e), e.date, e.sup, c.prod, c.uom, c.hs.join(", "),
                   d.label + " · " + d.src + (d.item ? " · " + d.item : ""), d.inv,
                   ...SB.map(([k]) => (k === wantOf(d.status) ? r4(d.qty) : "")),
                 ]),
@@ -528,11 +535,11 @@ export default function TiepEntriesView() {
     const head = ["Customs entry", "Date", "Supplier", "Line", "Export invoice", ...cols.flatMap((c) => SB.map((x) => `${c.prod} (${c.uom}) ${x[1]}`))];
     const out: (string | number | null)[][] = [["Imports by customs entry" + period], head];
     for (const e of ents) {
-      out.push([e.cusdec, e.date, e.sup, "Total", "", ...cols.flatMap((c) => SB.map(([k]) => (e.cells[c.k] ? val(e.cells[c.k], k) : "")))]);
+      out.push([entName(e), e.date, e.sup, "Total", "", ...cols.flatMap((c) => SB.map(([k]) => (e.cells[c.k] ? val(e.cells[c.k], k) : "")))]);
       if (qmode)
         detail(e).forEach((d) =>
           out.push([
-            e.cusdec, e.date, e.sup, d.label + " · " + d.src + (d.item ? " · " + d.item : ""), d.inv,
+            entName(e), e.date, e.sup, d.label + " · " + d.src + (d.item ? " · " + d.item : ""), d.inv,
             ...cols.flatMap((c) => SB.map(([k]) => (c.k === d.k && k === wantOf(d.status) ? r4(d.qty) : ""))),
           ]),
         );
@@ -769,6 +776,7 @@ function ColsTable({
                           </button>
                         )}
                         <b>{e.cusdec}</b>
+                        {e.part && <div className="note text-[11px]">{e.part}</div>}
                       </td>
                       <td></td>
                       <td></td>
@@ -901,6 +909,7 @@ function RowsTable({
               </button>
             )}
             <b>{e.cusdec}</b>
+            {e.part && <div className="note text-[11px]">{e.part}</div>}
           </td>
           <td>{fdate(e.date)}</td>
           <td className={s.wrap} style={{ minWidth: 140, maxWidth: 220 }}>
@@ -1062,15 +1071,15 @@ function CancelsByEntry({
   const grp = new Map<string, G>();
   for (const c of posts) {
     const r = lineByKey.get(c.key);
-    if (!r || !shown.has(r.ek)) continue;
+    if (!r || !shown.has(entKey(r))) continue;
     const lb = c.source === "logbook";
-    const key = lb ? c.id : r.ek + "||" + c.ref + "||" + (c.status || "Completed");
+    const key = lb ? c.id : entKey(r) + "||" + c.ref + "||" + (c.status || "Completed");
     const k = colKey(r);
     let g = grp.get(key);
     if (!g) {
       g = {
-        ek: r.ek,
-        cusdec: r.cusdec,
+        ek: entKey(r),
+        cusdec: r.splitOf ? `${r.cusdec} (${r.label})` : r.cusdec,
         cdn: r.dn,
         ref: lb ? "Logbook" : c.ref,
         lb,
