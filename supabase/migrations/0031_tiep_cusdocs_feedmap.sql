@@ -87,7 +87,7 @@ alter table company_member_permissions drop constraint if exists company_member_
 alter table company_member_permissions add constraint company_member_permissions_tab_check
   check (tab in (
     'summary','invoices','schedule','exports','imports','returns','filing','ird_status','submissions',
-    'reg_imports','reg_exports','reg_local',
+    'reg_imports','reg_exports','reg_local','reg_local_purchases',  -- reg_local_purchases: 0033, if run first
     'tiep_summary','tiep_register','tiep_exports','tiep_local','tiep_ledger',
     'tiep_status_entries','tiep_status_cancels','tiep_status_post','tiep_status_local','tiep_status_logbook',
     'tiep_settings_standards','tiep_settings_items','tiep_settings_tiep_items','tiep_settings_confirm',
