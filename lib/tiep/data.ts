@@ -3,6 +3,7 @@ import { fetchAll, loadCustomsEntries } from "../data";
 import type { CustomsEntry } from "../types";
 import type { SalesInvoice, SalesLine } from "../sales";
 import type { Batch, Cancellation, Cusdoc, FeedMap, ImportExt, SkuItem, Standard, TiepSettings } from "./model";
+import { lineKey } from "./model";
 import type { InvoiceExt, Mud, MudConfig } from "./invoices";
 import { lpEntries, lpExts, type LocalPurchase } from "../localPurchases";
 
@@ -167,8 +168,10 @@ export async function loadTiep(sb: Db, companyId: string): Promise<TiepData> {
     list_liability: n(x.list_liability),
   }));
   if (settings.error) throw new Error(settings.error.message);
+  const regKeys = new Set(entries.map((e) => lineKey(e.cusdec_no, e.invoice_no, e.item_no)));
   return {
-    entries: [...entries, ...lpEntries(lps)],
+    // A local purchase already in the Import Register (same entry, invoice and item no.) is not listed twice.
+    entries: [...entries, ...lpEntries(lps).filter((e) => !regKeys.has(lineKey(e.cusdec_no, e.invoice_no, e.item_no)))],
     exts: lpExts(
       lps,
       exts.map((x) => ({ ...x, list_bal_qty: x.list_bal_qty == null ? null : Number(x.list_bal_qty), list_liability: x.list_liability == null ? null : Number(x.list_liability) })),

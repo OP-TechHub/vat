@@ -45,7 +45,7 @@ type Field = keyof LpRow;
 
 /** Columns of the listing: field, heading in the template, other headings accepted (lower case, spaces collapsed). */
 export const LP_COLUMNS: { field: Field; head: string; alias: RegExp; required?: boolean }[] = [
-  { field: "entry_no", head: "Entry No", alias: /^(h[- ]?(series)?\s*(no|number)?|entry\s*(no|number)|cusdec\s*(no)?|local\s*entry(\s*no)?|tiep\s*entry(\s*no)?|h\s*no)\.?$/, required: true },
+  { field: "entry_no", head: "Entry No", alias: /^(h[- ]?(series)?\s*(no|number)?|entry\s*(no|number)|cus?dec\s*(no)?|local\s*entry(\s*no)?|tiep\s*entry(\s*no)?|h\s*no)\.?$/, required: true },
   { field: "entry_date", head: "Entry Date", alias: /^(entry\s*date|date|h\s*date|purchase\s*date|transfer\s*date|cusdec\s*date)$/ },
   { field: "invoice_no", head: "Invoice No", alias: /^(invoice\s*(no|number)?|inv\.?\s*no|supplier\s*invoice(\s*no)?)\.?$/ },
   { field: "item_no", head: "Item No", alias: /^(item\s*(no|number)?|line\s*(no)?|seq(uence)?)\.?$/ },
@@ -58,9 +58,9 @@ export const LP_COLUMNS: { field: Field; head: string; alias: RegExp; required?:
   { field: "quantity", head: "Quantity", alias: /^(quantity|qty|purchase\s*qty|qty\s*\(kg\)|quantity\s*\(kg\))$/, required: true },
   { field: "value_lkr", head: "Value (LKR)", alias: /^(value|value\s*\(lkr\)|amount|amount\s*\(lkr\)|cif\s*value|invoice\s*value)$/ },
   { field: "duty_suspended", head: "Duty Suspended", alias: /^(duty\s*suspended|duty|suspended\s*duty|duty\s*\(lkr\)|total\s*duty|duty\s*amount)$/ },
-  { field: "ex_date", head: "Expiry Date", alias: /^(expiry(\s*date)?|exp\.?\s*date|due\s*date|valid\s*(till|until))$/ },
+  { field: "ex_date", head: "Expiry Date", alias: /^(expiry(\s*date)?|exp?\.?\s*date|due\s*date|valid\s*(till|until))$/ },
   { field: "list_bal_qty", head: "Balance Qty", alias: /^(balance\s*(qty|quantity)|bal\.?\s*qty|remaining\s*qty|balance)$/ },
-  { field: "list_liability", head: "Liability", alias: /^(liability|balance\s*liability|duty\s*liability|outstanding\s*duty)$/ },
+  { field: "list_liability", head: "Liability", alias: /^((ite?m\s*)?liability|balance\s*liability|duty\s*liability|outstanding\s*duty)$/ },
   { field: "remarks", head: "Remarks", alias: /^(remarks?|notes?|comments?)$/ },
 ];
 
