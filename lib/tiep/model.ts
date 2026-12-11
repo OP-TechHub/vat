@@ -538,6 +538,66 @@ export function pkRates(st: Standard | null | undefined) {
   pkCache.set(st, r);
   return r;
 }
+/** Column order of the P01 rows pasted into Settings › Conversion Standards (one row per packing material). */
+export const PK_PASTE_COLS = [
+  "Exported product",
+  "Specification",
+  "Packing material",
+  "Size",
+  "UOM",
+  "Conversion",
+  "HS code",
+  "Annual qty (Nos)",
+  "Unit price",
+  "Output kg",
+] as const;
+
+/**
+ * Annexure P01 rows pasted from a spreadsheet (tab separated, in PK_PASTE_COLS order). Rows of the same product and
+ * specification form one specification; its output kg is the first one given. The product must be one of
+ * `products` (the standard's sales products), matched loosely. A header row is skipped.
+ */
+export function pkParse(text: string, products: string[]): { packing: StdPacking[]; errors: string[] } {
+  const errors: string[] = [];
+  const specs = new Map<string, StdPacking>();
+  const n = (v: string | undefined) => {
+    const s = String(v ?? "").replace(/[,\s]/g, "");
+    return s === "" ? NaN : Number(s);
+  };
+  String(text ?? "")
+    .split(/\r?\n/)
+    .forEach((raw, i) => {
+      if (!raw.trim()) return;
+      const c = raw.split("\t").map((v) => v.trim());
+      const [prod, spec, material, size, uom, conversion, hs, qty, price, out] = c;
+      if (i === 0 && isNaN(n(qty))) return; // header row
+      const row = `Row ${i + 1}`;
+      const product = products.find((p) => normP(p) === normP(prod));
+      if (!product) return void errors.push(`${row}: "${prod || "(blank)"}" is not a sales product of this standard`);
+      if (!hsD(hs)) return void errors.push(`${row}: no HS code`);
+      const q = n(qty);
+      if (!(q > 0)) return void errors.push(`${row}: annual qty must be a number above 0`);
+      const key = normP(product) + "|" + (spec || "");
+      const sp = specs.get(key) ?? { spec: spec || "", ffItem: "", product, name: spec || product, outputKg: 0, items: [] };
+      if (!sp.outputKg && n(out) > 0) sp.outputKg = n(out);
+      const up = n(price);
+      sp.items.push({
+        material: material || pkLabel(hs).replace(/^Packing: /, ""),
+        size: size || "",
+        uom: uom || "Nos",
+        conversion: conversion || "",
+        hs,
+        annualQty: q,
+        unitPrice: up > 0 ? up : undefined,
+        value: up > 0 ? Math.round(q * up * 100) / 100 : undefined,
+      });
+      specs.set(key, sp);
+    });
+  const packing = [...specs.values()];
+  for (const sp of packing) if (!(sp.outputKg > 0)) errors.push(`${sp.product}${sp.spec ? ` (${sp.spec})` : ""}: no output kg`);
+  return { packing, errors };
+}
+
 export const grpOfProd = (p: string) => ((FEED_TYPES as readonly string[]).includes(p) ? "Fish Feed" : p);
 
 /** Default "cancellation required" of a line without TIEP fields: duty-paid (not S) no, spares confirm, else yes. */
@@ -1348,27 +1408,49 @@ export function fRatio(perKg: number): string {
 }
 
 /**
- * Lines claimed on the MUD form: the standard's own, else defaults from its materials. Packing is claimed from
- * the standard's Annexure P01 (see mudCompute), so there is no default cartons line.
+ * The approval's materials (Annexures FF01/FF02, section 2 of the standard) behind a MUD line: marine fish feed
+ * and hatchery and nursery feed by their sub-group, any other line by its register group. None for a boxes line,
+ * a line with no group, or a fish feed line of any type.
+ */
+export function mudMats(q: Pick<StdMud, "basis" | "grp" | "kind">, ms: StdMaterial[]): StdMaterial[] {
+  if (q.basis !== "fish" || !q.grp) return [];
+  if (q.grp === "Fish Feed") {
+    const k = fk(q.kind);
+    return ms.filter((m) => m.grp === "Fish Feed" && (k === MFF ? m.sub === "marine" : k === HNF ? m.sub === "hatchery" : false));
+  }
+  return ms.filter((m) => m.grp === q.grp);
+}
+
+/**
+ * A MUD line with its HS code, unit and quantity per 1,000 kg fish taken from the approval's materials, so the MUD
+ * form claims what the TIEP approval says. Marine fish feed is claimed at the standard's FCR. The label is kept:
+ * saved MUD allocations are matched to claims by label.
+ */
+export function approvedMud(q: StdMud, ms: StdMaterial[], fcr: number | null | undefined): StdMud {
+  const src = mudMats(q, ms);
+  if (!src.length) return q;
+  const hs = [...new Set(src.map((m) => String(m.hs ?? "").trim()).filter(Boolean))].join(" / ");
+  const uom = src.map((m) => String(m.uom ?? "").trim()).find(Boolean);
+  const per1000 = fk(q.kind) === MFF ? (num(fcr) || 2) * 1000 : src.reduce((a, m) => a + num(m.perKg), 0) * 1000;
+  return { ...q, hs: hs || q.hs, uom: uom || q.uom, per1000 };
+}
+
+/**
+ * Lines claimed on the MUD form: the standard's own, else the defaults below. Either way a line backed by the
+ * approval's materials takes its HS code, unit and rate from them (see approvedMud). Packing is claimed from the
+ * standard's Annexure P01 (see mudCompute), so there is no default cartons line.
  */
 export function stdMud(st: Standard | null): StdMud[] {
-  if (st && Array.isArray(st.mud) && st.mud.length) return st.mud;
-  const ms = st?.materials ?? [];
-  const pk = (re: RegExp) => {
-    const m = ms.find((x) => re.test(x.mat));
-    return m ? num(m.perKg) * 1000 : 0;
-  };
-  /** Per 1,000 kg fish of the materials of a register group (by group, so "Artemia" is not "Artemia Enrichment"). */
-  const pg = (grp: string) => ms.filter((x) => x.grp === grp).reduce((a, m) => a + num(m.perKg), 0) * 1000;
-  const hat = ms.filter((m) => m.sub === "hatchery").reduce((a, m) => a + num(m.perKg), 0);
-  return [
-    { label: "Marine Fish Feeds", hs: "2309 9010", uom: "kg", basis: "fish", per1000: (num(st?.fcr) || 2) * 1000, grp: "Fish Feed", kind: "Marine Fish Feed", kw: "" },
-    { label: HNF, hs: "2309 9010", uom: "kg", basis: "fish", per1000: Math.round(hat * 1000), grp: "Fish Feed", kind: HNF, kw: "" },
-    { label: "Rotigrow", hs: "13021990", uom: "Ltr", basis: "fish", per1000: pk(/rotigrow/i), grp: "Microalgae", kind: "", kw: "" },
-    { label: "Chloramx", hs: "29055900", uom: "kg", basis: "fish", per1000: pk(/chlor/i), grp: "Chemicals", kind: "", kw: "" },
-    { label: "Artemia", hs: "23099020", uom: "kg", basis: "fish", per1000: pg("Artemia"), grp: "Artemia", kind: "", kw: "" },
-    { label: "Artemia Enrichment", hs: "29379000", uom: "kg", basis: "fish", per1000: pk(/enrichment/i), grp: "Enrichment", kind: "", kw: "" },
+  const own = st && Array.isArray(st.mud) && st.mud.length ? st.mud : null;
+  const lines: StdMud[] = own ?? [
+    { label: "Marine Fish Feeds", hs: "", uom: "", basis: "fish", per1000: 0, grp: "Fish Feed", kind: MFF, kw: "" },
+    { label: HNF, hs: "", uom: "", basis: "fish", per1000: 0, grp: "Fish Feed", kind: HNF, kw: "" },
+    { label: "Rotigrow", hs: "", uom: "", basis: "fish", per1000: 0, grp: "Microalgae", kind: "", kw: "" },
+    { label: "Chloramx", hs: "", uom: "", basis: "fish", per1000: 0, grp: "Chemicals", kind: "", kw: "" },
+    { label: "Artemia", hs: "", uom: "", basis: "fish", per1000: 0, grp: "Artemia", kind: "", kw: "" },
+    { label: "Artemia Enrichment", hs: "", uom: "", basis: "fish", per1000: 0, grp: "Enrichment", kind: "", kw: "" },
   ];
+  return lines.map((q) => approvedMud(q, st?.materials ?? [], st?.fcr));
 }
 
 /** Rows to CSV text (with a byte-order mark so Excel reads it as UTF-8). */

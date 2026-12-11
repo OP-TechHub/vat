@@ -1,0 +1,90 @@
+﻿CusDec,Supplier,Invoice no.,Invoice date,Status,Register lines,File,Source scan
+S 4129,Reed Mariculture (USA),103870,2022-12-23,Agrees with register,IMP-0165,S4129_Reed_103870.pdf,SCAN0210.PDF p.2
+S 8247,Skretting (Nutreco Vietnam),2023-017A,2023-03-29,Agrees with register,IMP-0170,S8247_Skretting_2023-017A.pdf,SCAN0209.PDF p.1
+S 9354,Skretting (Nutreco Vietnam),2023-017B,2023-04-11,Agrees with register,IMP-0169,S9354_Skretting_2023-017B.pdf,SCAN0210.PDF p.1
+S 14651,Skretting (Nutreco Vietnam),2023-087A,2023-06-21,Agrees with register,IMP-0171,S14651_Skretting_2023-087A.pdf,SCAN0211.PDF p.1
+S 16061,Skretting (Nutreco Vietnam),2023-087B,2023-07-10,Agrees with register,IMP-0172,S16061_Skretting_2023-087B.pdf,SCAN0212.PDF p.1
+S 18857,Reed Mariculture (USA),110977,2023-07-28,Agrees with register,IMP-0146,S18857_Reed_110977.pdf,SCAN0210.PDF p.3
+S 19484,Skretting (Nutreco Vietnam),2023-089A,2023-08-09,Agrees with register,IMP-0177,S19484_Skretting_2023-089A.pdf,SCAN0212.PDF p.2
+S 18978,INVE Asia,980060201,2023-08-11,Agrees with register,IMP-0175,S18978_INVE_980060201.pdf,SCAN0210.PDF p.4
+S 19248,Skretting (Nutreco Vietnam),2023-089C,2023-08-16,Agrees with register,IMP-0176,S19248_Skretting_2023-089C.pdf,SCAN0212.PDF p.3
+S 23393,Skretting (Nutreco Vietnam),2023-118A,2023-09-21,Agrees with register,IMP-0178,S23393_Skretting_2023-118A.pdf,SCAN0212.PDF p.7
+S 23992,Skretting (Nutreco Vietnam),2023-118B,2023-09-28,Agrees with register,IMP-0180,S23992_Skretting_2023-118B.pdf,SCAN0217.PDF p.1
+S 23519,Reed Mariculture (USA),113094,2023-10-04,Agrees with register,"IMP-0142, IMP-0143",S23519_Reed_113094.pdf,SCAN0212.PDF p.8
+S 24007,Skretting (Nutreco Vietnam),2023-118C,2023-10-06,Agrees with register,IMP-0181,S24007_Skretting_2023-118C.pdf,SCAN0217.PDF p.2
+S 27775,Reed Mariculture (USA),114076,2023-11-06,Agrees with register,IMP-0185,S27775_Reed_114076.pdf,"SCAN0217.PDF p.3, 12"
+S 27754,Skretting (Nutreco Vietnam),2023-121A.1,2023-11-08,Agrees with register,IMP-0184,S27754_Skretting_2023-121A-1.pdf,SCAN0212.PDF p.4
+S 28346,Skretting (Nutreco Vietnam),2023-121A.2,2023-11-15,Agrees with register,IMP-0144,S28346_Skretting_2023-121A-2.pdf,SCAN0212.PDF p.6
+S 28863,Skretting (Nutreco Vietnam),2023-121A.3,2023-11-22,Agrees with register,IMP-0147,S28863_Skretting_2023-121A-3.pdf,SCAN0212.PDF p.5
+S 6673,Skretting (Nutreco Vietnam),2024-014A,2024-02-06,Agrees with register,IMP-0148,S6673_Skretting_2024-014A.pdf,SCAN0217.PDF p.11
+S 7983,Skretting (Nutreco Vietnam),2024-014B,2024-02-19,Agrees with register,IMP-0187,S7983_Skretting_2024-014B.pdf,SCAN0217.PDF p.9
+S 8566,Skretting (Nutreco Vietnam),2024-019,2024-03-08,Agrees with register,IMP-0188,S8566_Skretting_2024-019.pdf,SCAN0217.PDF p.7
+S 9760,Reed Mariculture (USA),118124,2024-03-13,Agrees with register,IMP-0190,S9760_Reed_118124.pdf,SCAN0217.PDF p.8
+S 9761,Reed Mariculture (USA),118436,2024-03-22,Agrees with register,IMP-0191,S9761_Reed_118436.pdf,SCAN0217.PDF p.13
+S 10778,Reed Mariculture (USA),118741,2024-04-01,Agrees with register,IMP-0192,S10778_Reed_118741.pdf,SCAN0217.PDF p.10
+S 11090,INVE Asia,980073060,2024-04-02,Agrees with register,IMP-0149,S11090_INVE_980073060.pdf,SCAN0212.PDF p.9
+S 14017,Skretting (Nutreco Vietnam),2024-024B,2024-04-23,Agrees with register,IMP-0194,S14017_Skretting_2024-024B.pdf,SCAN0217.PDF p.14
+S 17675,Skretting (Nutreco Vietnam),2024-029B,2024-05-14,Agrees with register,IMP-0196,S17675_Skretting_2024-029B.pdf,SCAN0217.PDF p.4
+S 18207,Skretting (Nutreco Vietnam),2024-029C,2024-05-22,CusDec not in register,,S18207_Skretting_2024-029C.pdf,SCAN0217.PDF p.15
+S 17915,Reed Mariculture (USA),Order 121200 (packing slip),2024-06-10,Agrees with register,IMP-0197,S17915_Reed_Order.pdf,SCAN0217.PDF p.17
+S 20366,INVE Asia,980077746,2024-07-03,Agrees with register,IMP-0198,S20366_INVE_980077746.pdf,SCAN0217.PDF p.16
+S 4727,INVE Asia,980077746,2024-07-03,Check (see note in register),IMP-0006,S4727_INVE_980077746.pdf,SCAN0217.PDF p.54
+S 22994,Skretting (Nutreco Vietnam),2024-033A,2024-07-16,Agrees with register,IMP-0201,S22994_Skretting_2024-033A.pdf,SCAN0217.PDF p.6
+S 21347,Growel Feeds (India),31/EXP/24-25,2024-07-18,Agrees with register,IMP-0199,S21347_Growel_31-EXP-24-25.pdf,SCAN0212.PDF p.10
+S 28163,Reed Mariculture (USA),122583,2024-07-23,Agrees with register,IMP-0204,S28163_Reed_122583.pdf,SCAN0217.PDF p.18
+S 23484,Skretting (Nutreco Vietnam),2024-033B,2024-08-01,Agrees with register,IMP-0202,S23484_Skretting_2024-033B.pdf,SCAN0217.PDF p.5
+S 26586,Growel Feeds (India),50/EXP/24-25,2024-09-06,Agrees with register,IMP-0203,S26586_Growel_50-EXP-24-25.pdf,SCAN0212.PDF p.11
+S 27015,Growel Feeds (India),51/EXP/24-25,2024-09-07,Agrees with register,IMP-0150,S27015_Growel_51-EXP-24-25.pdf,SCAN0212.PDF p.12
+S 33365,Pacific Trading Co. (Japan),PT-SL004,2024-11-05,Agrees with register,IMP-0205,S33365_Pacific_PT-SL004.pdf,SCAN0212.PDF p.14
+S 34235,Growel Feeds (India),68/EXP/24-25,2024-11-09,Check (see note in register),IMP-0206,S34235_Growel_68-EXP-24-25.pdf,SCAN0212.PDF p.13
+S 37768,Growel Feeds (India),77/EXP/24-25,2024-12-17,Agrees with register,IMP-0207,S37768_Growel_77-EXP-24-25.pdf,"SCAN0217.PDF p.20, 21"
+S 806,Growel Feeds (India),78/EXP/24-25,2024-12-17,Agrees with register,"IMP-0208, IMP-0209",S806_Growel_78-EXP-24-25.pdf,SCAN0217.PDF p.19
+S 12513,Skretting France,202500033,2025-01-13,Agrees with register,IMP-0026,S12513_Skretting_202500033.pdf,SCAN0212.PDF p.15
+S 3192,Growel Feeds (India),84/EXP/24-25,2025-01-21,Agrees with register,"IMP-0210, IMP-0211",S3192_Growel_84-EXP-24-25.pdf,SCAN0217.PDF p.28
+S 4475,Skretting (Nutreco Vietnam),2025-012,2025-01-23,Agrees with register,IMP-0001,S4475_Skretting_2025-012.pdf,SCAN0217.PDF p.27
+S 4714,Reed Mariculture (USA),128039,2025-01-28,Check (see note in register),"IMP-0004, IMP-0005",S4714_Reed_128039.pdf,SCAN0217.PDF p.23
+S 6413,Skretting (Nutreco Vietnam),2025-018,2025-02-17,Agrees with register,IMP-0009,S6413_Skretting_2025-018.pdf,SCAN0217.PDF p.26
+S 6842,Skretting (Nutreco Vietnam),2025-019,2025-02-20,Agrees with register,IMP-0010,S6842_Skretting_2025-019.pdf,SCAN0217.PDF p.25
+S 6092,Pacific Trading Co. (Japan),PT-SL006,2025-02-25,Agrees with register,IMP-0008,S6092_Pacific_PT-SL006.pdf,SCAN0217.PDF p.29
+S 9798,Skretting (Nutreco Vietnam),2025-021,2025-03-06,Agrees with register,IMP-0018,S9798_Skretting_2025-021.pdf,SCAN0217.PDF p.24
+S 10653,INVE Asia,980092414,2025-03-17,CusDec not in register,,S10653_INVE_980092414.pdf,SCAN0217.PDF p.22
+S 12152,Growel Feeds (India),3/EXP/25-26,2025-04-18,Agrees with register,IMP-0212,S12152_Growel_3-EXP-25-26.pdf,SCAN0217.PDF p.40
+S 12740,Growel Feeds (India),4/EXP/25-26,2025-04-18,Agrees with register,IMP-0027,S12740_Growel_4-EXP-25-26.pdf,SCAN0217.PDF p.39
+S 13651,INVE Asia,980095044,2025-05-05,Agrees with register,IMP-0213,S13651_INVE_980095044.pdf,SCAN0217.PDF p.38
+S 15819,ADM (Archer Daniels Midland VN),0003770,2025-05-06,Agrees with register,IMP-0028,S15819_ADM_0003770.pdf,SCAN0213.PDF p.1
+S 16938,INVE Asia,980096796,2025-06-06,Check (see note in register),IMP-0046,S16938_INVE_980096796.pdf,SCAN0217.PDF p.33
+S 17707,Pacific Trading Co. (Japan),PT-SL009,2025-06-23,Agrees with register,IMP-0048,S17707_Pacific_PT-SL009.pdf,SCAN0217.PDF p.32
+S 18243,Skretting (Nutreco Vietnam),2025-058,2025-06-23,Agrees with register,IMP-0049,S18243_Skretting_2025-058.pdf,SCAN0217.PDF p.37
+S 18271,INVE Asia,980097668,2025-06-23,Agrees with register,IMP-0050,S18271_INVE_980097668.pdf,SCAN0217.PDF p.31
+S 18638,Algikey (Portugal),INV2500062,2025-07-09,Agrees with register,IMP-0051,S18638_Algikey_INV2500062.pdf,SCAN0213.PDF p.2
+S 21149,ADM (Archer Daniels Midland VN),0003811,2025-07-14,Agrees with register,IMP-0064,S21149_ADM_0003811.pdf,SCAN0214.PDF p.1
+S 20181,Reed Mariculture (USA),133264,2025-07-15,Check (see note in register),IMP-0060,S20181_Reed_133264.pdf,SCAN0217.PDF p.30
+S 19930,Skretting (Nutreco Vietnam),2025-091,2025-07-16,Agrees with register,IMP-0059,S19930_Skretting_2025-091.pdf,SCAN0217.PDF p.36
+S 21109,INVE Asia,980099510,2025-07-25,Agrees with register,IMP-0063,S21109_INVE_980099510.pdf,SCAN0217.PDF p.43
+S 21211,Skretting (Nutreco Vietnam),2025-099,2025-07-25,Agrees with register,IMP-0065,S21211_Skretting_2025-099.pdf,SCAN0217.PDF p.35
+S 23057,Pacific Trading Co. (Japan),PT-SL011-2,2025-08-19,Agrees with register,IMP-0076,S23057_Pacific_PT-SL011-2.pdf,SCAN0217.PDF p.42
+S 23684,Skretting (Nutreco Vietnam),2025-113,2025-08-22,Agrees with register,"IMP-0082, IMP-0083",S23684_Skretting_2025-113.pdf,SCAN0217.PDF p.48
+S 23693,Skretting (Nutreco Vietnam),2025-102,2025-08-25,Agrees with register,"IMP-0084, IMP-0085, IMP-0086",S23693_Skretting_2025-102.pdf,SCAN0217.PDF p.34
+S 23258,INVE Asia,980101203,2025-08-26,Agrees with register,"IMP-0077, IMP-0078, IMP-0079",S23258_INVE_980101203.pdf,SCAN0217.PDF p.41
+S 2366,Mainstream Aquaculture Hatcheries (Australia),HT8912,2025-09-11,Agrees with register,IMP-0216,S2366_Mainstream_HT8912.pdf,SCAN0217.PDF p.61
+S 27311,Mainstream Aquaculture (Australia),HT8911,2025-09-11,Agrees with register,IMP-0215,S27311_Mainstream_HT8911.pdf,SCAN0214.PDF p.2
+S 25847,Skretting (Nutreco Vietnam),2025-117,2025-09-22,Agrees with register,"IMP-0089, IMP-0090",S25847_Skretting_2025-117.pdf,SCAN0217.PDF p.47
+S 27080,Skretting (Nutreco Vietnam),2025-124,2025-10-07,CusDec not in register,,S27080_Skretting_2025-124.pdf,SCAN0217.PDF p.53
+S 31770,ADM (Archer Daniels Midland VN),0003851,2025-10-07,Agrees with register,IMP-0110,S31770_ADM_0003851.pdf,SCAN0213.PDF p.3
+S 27201,Algikey Algae Based Solutions (Portugal),INV2500085,2025-10-16,Agrees with register,IMP-0092,S27201_Algikey_INV2500085.pdf,SCAN0217.PDF p.50
+S 28789,Reed Mariculture (USA),135977,2025-10-16,Agrees with register,IMP-0098,S28789_Reed_135977.pdf,SCAN0217.PDF p.49
+S 28282,Skretting (Nutreco Vietnam),2025-118,2025-10-20,Agrees with register,IMP-0095,S28282_Skretting_2025-118.pdf,SCAN0217.PDF p.46
+S 28272,Skretting (Nutreco Vietnam),2025-133,2025-10-21,Agrees with register,IMP-0094,S28272_Skretting_2025-133.pdf,SCAN0217.PDF p.52
+S 29088,INVE Asia,980104387,2025-10-27,Agrees with register,"IMP-0099, IMP-0100",S29088_INVE_980104387.pdf,SCAN0217.PDF p.56
+S 28430,Pacific Trading Co. (Japan),PT-SL014-2,2025-10-29,Agrees with register,IMP-0097,S28430_Pacific_PT-SL014-2.pdf,SCAN0217.PDF p.55
+S 31346,Skretting (Nutreco Vietnam),2025-145,2025-11-26,Agrees with register,IMP-0105,S31346_Skretting_2025-145.pdf,SCAN0217.PDF p.51
+S 31356,Skretting (Nutreco Vietnam),2025-147,2025-11-29,Agrees with register,IMP-0106,S31356_Skretting_2025-147.pdf,SCAN0217.PDF p.45
+S 2515,Skretting (Nutreco Vietnam),2026-006,2026-01-20,Agrees with register,IMP-0114,S2515_Skretting_2026-006.pdf,SCAN0217.PDF p.62
+S 4850,Algikey Algae Based Solutions (Portugal),INV2600018,2026-03-05,Agrees with register,IMP-0116,S4850_Algikey_INV2600018.pdf,SCAN0217.PDF p.60
+S 7341,Skretting (Nutreco Vietnam),2026-029,2026-04-06,Agrees with register,IMP-0119,S7341_Skretting_2026-029.pdf,SCAN0217.PDF p.44
+S 7991,Skretting (Nutreco Vietnam),2026-037,2026-04-20,Agrees with register,IMP-0122,S7991_Skretting_2026-037.pdf,SCAN0217.PDF p.63
+S 8610,Reed Mariculture (USA),141997,2026-05-05,Agrees with register,IMP-0123,S8610_Reed_141997.pdf,SCAN0217.PDF p.58
+S 8992,INVE Asia,980114588,2026-05-06,Agrees with register,IMP-0127,S8992_INVE_980114588.pdf,SCAN0217.PDF p.59
+S 8674,Algikey Algae Based Solutions (Portugal),INV2600029,2026-05-13,Agrees with register,IMP-0124,S8674_Algikey_INV2600029.pdf,SCAN0217.PDF p.57
+S 11026,ADM (Archer Daniels Midland VN),0003923,2026-06-08,Agrees with register,IMP-0128,S11026_ADM_0003923.pdf,SCAN0214.PDF p.3
+S 14091,ADM (Archer Daniels Midland VN),0003949,2026-08-03,Agrees with register,IMP-0220,S14091_ADM_0003949.pdf,SCAN0214.PDF p.4

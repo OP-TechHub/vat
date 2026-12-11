@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { useApp } from "../AppShell";
 import { useTiep } from "./TiepProvider";
-import { FEED_TYPES, HNF, MFF, cdAssign, downloadCsv, fk, fmKey, lineKg, normItem, toCsv, todayISO } from "@/lib/tiep/model";
+import { FEED_TYPES, HNF, MFF, cdAssign, downloadCsv, entryDate, fk, fmKey, lineKg, normItem, toCsv, todayISO } from "@/lib/tiep/model";
 import type { Cusdoc } from "@/lib/tiep/model";
 import { BUCKET } from "@/lib/documents";
 import { saveCusdocRead } from "@/lib/tiep/actions";
@@ -59,10 +59,13 @@ export default function TiepFeedMapView() {
     const add = (t: T, path: string | null | undefined, name: string) => {
       if (path && !t.files.some((f) => f.path === path)) t.files.push({ path, name });
     };
-    const ents = entries.map((e) => ({ e, t: g.get(norm(e.cusdec_no) + "|" + (e.cusdec_date ?? "").slice(0, 4)) }));
+    // The year as the TIEP register reads it: CusDec dates come as YYYY-MM-DD or DD/MM/YYYY, or only a month is held.
+    const ents = entries.map((e) => ({ e, t: g.get(norm(e.cusdec_no) + "|" + (entryDate(e).date ?? "").slice(0, 4)) }));
     for (const { e, t } of ents) if (t) add(t, e.invoice_doc_path, e.invoice_doc_name || "Commercial invoice");
     for (const { e, t } of ents) if (t) add(t, e.all_doc_path, e.all_doc_name || "All documents");
     for (const { e, t } of ents) if (t) add(t, e.other_doc_path, e.other_doc_name || "Other documents");
+    // Last, the CusDec PDF itself: a scanned bundle often carries the invoice pages too.
+    for (const { e, t } of ents) if (t) add(t, e.doc_path, e.doc_name || "CusDec");
     for (const d of cusdocs) {
       const t = g.get(norm(d.cusdec) + "|" + (d.year ?? ""));
       if (!t) continue;
@@ -247,12 +250,16 @@ export default function TiepFeedMapView() {
             {toRead.length ? `Read commercial invoices (${toRead.length})` : "Commercial invoices read"}
           </button>
         )}
-        {perm.register.edit && withFiles.length > 0 && (
+        {perm.register.edit && (
           <button
             className="btn"
             type="button"
-            disabled={busy}
-            title="Read every commercial invoice held again, including those already read. Sub groups chosen per line and values typed in are kept."
+            disabled={busy || !withFiles.length}
+            title={
+              withFiles.length
+                ? "Read every commercial invoice held again, including those already read. Sub groups chosen per line and values typed in are kept."
+                : "No fish feed CusDec in the Import Register has a document uploaded yet: upload the commercial invoice there first."
+            }
             onClick={() => {
               if (window.confirm(`Read all ${withFiles.length} commercial invoices again? Lines already read are replaced by the new read; sub groups chosen per line and values typed in are kept. This can take a few minutes.`))
                 void readInvoices(withFiles);

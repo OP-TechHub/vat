@@ -130,3 +130,95 @@ describe("MUD: Annexure P01 packing and strict sub groups", () => {
     expect(mudCands(cartons, reg.lines, new Map(), "2025-12-31").fifo.map((x) => x.line.key)).toEqual(["S 300|INV|1"]);
   });
 });
+
+describe('Settings: Annexure P01 pasted from Excel', () => {
+  const products = ['Skin On Fillets', 'Butterfly Cut'];
+  const T = (...r: (string | number)[]) => r.join('\t');
+  const text = [
+    T('Exported product', 'Specification', 'Packing material', 'Size', 'UOM', 'Conversion', 'HS code', 'Annual qty (Nos)', 'Unit price', 'Output kg'),
+    T('skin on fillets', '10 kg carton', 'Master carton', '60x40', 'Nos', '1', '4819 1000', '1,000', '150', '10,000'),
+    T('Skin On Fillets', '10 kg carton', 'PE bag', '', 'Nos', '', '3923 2190', '5000', '', ''),
+    T('Butterfly Cut', 'Bulk', 'Carton', '', 'Nos', '', '4819 1000', '400', '', '2000'),
+  ].join('\n');
+
+  it('groups rows into specifications and gives pieces per kg of product', () => {
+    const r = M.pkParse(text, products);
+    expect(r.errors).toEqual([]);
+    expect(r.packing.map((p) => [p.product, p.name, p.outputKg, p.items.length])).toEqual([
+      ['Skin On Fillets', '10 kg carton', 10000, 2],
+      ['Butterfly Cut', 'Bulk', 2000, 1],
+    ]);
+    expect(r.packing[0].items[0]).toMatchObject({ annualQty: 1000, unitPrice: 150, value: 150000 });
+    const st = { packing: r.packing } as unknown as M.Standard;
+    expect(M.pkRates(st)!.rates[M.normP('Skin On Fillets')]).toEqual({ '4819 1000': 0.1, '3923 2190': 0.5 });
+  });
+  it('rejects products that are not in the standard and specifications without output kg', () => {
+    const r = M.pkParse([T('Gilled and Gutted', '', 'Carton', '', '', '', '4819 1000', 10, '', 100), T('Butterfly Cut', '', 'Carton', '', '', '', '4819 1000', 10, '', '')].join('\n'), products);
+    expect(r.errors).toEqual(['Row 1: "Gilled and Gutted" is not a sales product of this standard', 'Butterfly Cut: no output kg']);
+  });
+});
+
+describe('MUD packing: local purchases (H-series) by FIFO date', () => {
+  const E2 = [
+    E({ cusdec_no: 'S 300', cusdec_date: '2025-01-10', hs_code: '48191000', description: 'CARTONS', uom: 'NOS', quantity: 500, cid_amount: 0, cid_code: '0' }),
+    E({ cusdec_no: 'H 19502', cusdec_date: '2024-11-19', hs_code: '48191000', description: 'Cartons (local purchase)', uom: 'NOS', quantity: 3, cid_amount: 0, cid_code: '0' }),
+    E({ cusdec_no: 'H 19998', cusdec_date: '2025-12-24', hs_code: '48191000', description: 'Cartons (local purchase)', uom: 'NOS', quantity: 100, cid_amount: 0, cid_code: '0' }),
+  ];
+  const X2 = [
+    ext('S 300', { grp: 'Packaging' }),
+    ext('H 19502', { grp: 'Packaging', line_id: 'Local', ex_date: '2026-11-18' }),
+    ext('H 19998', { grp: 'Packaging', line_id: 'Local', ex_date: '2026-12-23' }),
+  ];
+  const r2 = M.buildRegister(E2, X2, [], { periodDays: 365, asAt: '2026-01-01' });
+  const cartons = { label: 'Packing: cartons & boxes', hs: '4819 1000', uom: 'Nos', grp: 'Packaging', kind: '', kw: '', basis: 'packing', per1000: 0, exact: 5, req: 5 } as Claim;
+  it('offers import and local lines of the HS together, oldest first, up to the invoice date', () => {
+    expect(mudCands(cartons, r2.lines, new Map(), '2025-12-31').fifo.map((x) => [x.line.cusdec, x.avail])).toEqual([
+      ['H 19502', 3],
+      ['S 300', 500],
+      ['H 19998', 100],
+    ]);
+    // a local purchase dated after the invoice is not proposed
+    expect(mudCands(cartons, r2.lines, new Map(), '2025-06-30').fifo.map((x) => x.line.cusdec)).toEqual(['H 19502', 'S 300']);
+  });
+});
+
+describe("MUD lines take HS, unit and rate from the TIEP approval (FF01/FF02)", () => {
+  const B = 2124000;
+  const mat = (mat: string, grp: string, hs: string, uom: string, annual: number, sub = ""): M.StdMaterial =>
+    ({ mat, stage: "Hatchery", hs, uom, grp, sub, annual, perKg: annual / B });
+  // TIEP Approval 2025/26, Annexure FF01 (annual quantities) and FF02 (marine feed at FCR 2).
+  const materials = [
+    mat("RotiGrow", "Microalgae", "1212 2900 / 1302 1990", "L", 1050),
+    mat("ChlorAmx (Chloramex)", "Chemicals", "3402 9090", "Kg", 132),
+    mat("Artemia Enrichment", "Enrichment", "2937 9000", "L", 45),
+    mat("Artemia", "Artemia", "2309 9020", "Kg", 230),
+    mat("Feed 0.50mm", "Fish Feed", "2309 9010", "Kg", 7500, "hatchery"),
+    mat("Feed 1.50mm", "Fish Feed", "2309 9010", "Kg", 43200, "hatchery"),
+    mat("Feed 2.00mm", "Fish Feed", "2309 9010", "Kg", 27600, "hatchery"),
+    mat("Feed 3.00mm", "Fish Feed", "2309 9010", "Kg", 126000, "hatchery"),
+    mat("Marine Fish Feed (grow-out, FCR 2)", "Fish Feed", "2309 9010", "Kg", 4248000, "marine"),
+  ];
+  const st = { fcr: 2, materials, mud: [] } as unknown as M.Standard;
+  const by = (q: M.StdMud[], l: string) => q.find((x) => x.label === l)!;
+
+  it("default lines claim the approval's HS codes, units and rates", () => {
+    const q = M.stdMud(st);
+    expect(by(q, "Chloramx")).toMatchObject({ hs: "3402 9090", uom: "Kg" });
+    expect(by(q, "Chloramx").per1000).toBeCloseTo((132 / B) * 1000, 9);
+    expect(by(q, "Rotigrow")).toMatchObject({ hs: "1212 2900 / 1302 1990", uom: "L" });
+    expect(by(q, "Artemia")).toMatchObject({ hs: "2309 9020", uom: "Kg" });
+    expect(by(q, "Artemia Enrichment")).toMatchObject({ hs: "2937 9000", uom: "L" });
+    expect(by(q, M.HNF).per1000).toBeCloseTo(((7500 + 43200 + 27600 + 126000) / B) * 1000, 9);
+    expect(by(q, "Marine Fish Feeds")).toMatchObject({ hs: "2309 9010", per1000: 2000 });
+  });
+
+  it("a saved MUD line with an old HS code is corrected from the approval; an unbacked line is kept", () => {
+    const saved: M.StdMud[] = [
+      { label: "Chloramx", hs: "29055900", uom: "kg", basis: "fish", per1000: 0.01, grp: "Chemicals", kind: "", kw: "" },
+      { label: "Hormones", hs: "3002 9000", uom: "mg", basis: "fish", per1000: 0.14, grp: "", kind: "", kw: "" },
+    ];
+    const q = M.stdMud({ ...st, mud: saved });
+    expect(by(q, "Chloramx")).toMatchObject({ hs: "3402 9090", uom: "Kg" });
+    expect(by(q, "Hormones")).toEqual(saved[1]);
+  });
+});

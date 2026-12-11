@@ -689,16 +689,50 @@ async function main() {
   let cdRows: Record<string, unknown>[] = [];
   let cdSkipped = 0;
   let cdFiles = 0;
+  let cdTopped = 0;
   if (X.cusdocs.length) {
-    const have = await all<{ id: string; cusdec: string; year: number | null; legacy_id: string | null }>("tiep_cusdocs", (q) => q.eq("company_id", COMPANY)).catch(() => {
+    type Held = { id: string; cusdec: string; year: number | null; legacy_id: string | null; lines: unknown[] | null; files: { path: string; name: string }[] | null };
+    const have = await all<Held>("tiep_cusdocs", (q) => q.eq("company_id", COMPANY)).catch(() => {
       fail("tiep_cusdocs is missing: run supabase/migrations/0031_tiep_cusdocs_feedmap.sql first.");
     });
-    const haveKey = new Set(have.map((d) => normCd(d.cusdec) + "|" + (d.year ?? "")));
-    const haveLeg = new Set(have.map((d) => d.legacy_id).filter(Boolean));
+    const byKey = new Map(have.map((d) => [normCd(d.cusdec) + "|" + (d.year ?? ""), d]));
+    const byLeg = new Map(have.filter((d) => d.legacy_id).map((d) => [d.legacy_id as string, d]));
     for (const d of X.cusdocs) {
       const year = num(d.year) ?? (Number(String(d.invDate ?? "").slice(0, 4)) || null);
-      if (haveLeg.has(d._id) || haveKey.has(normCd(String(d.cusdec ?? "")) + "|" + (year ?? ""))) {
-        cdSkipped++;
+      const held = byLeg.get(d._id) ?? byKey.get(normCd(String(d.cusdec ?? "")) + "|" + (year ?? ""));
+      if (held) {
+        // Already in the app: left as it is, except that invoice files it lacks are added, and its lines are
+        // taken from the TIEP app when it has none yet.
+        const heldFiles = held.files ?? [];
+        const add: Record<string, unknown>[] = [];
+        for (const f of d.files ?? []) {
+          const file = asset(f.id);
+          if (!file) continue;
+          const path = `${COMPANY}/tiep/cusdocs/${String(d.cusdec ?? "").replace(/\s+/g, "")}-${year ?? ""}/${String(f.name ?? "invoice.pdf").replace(/[^\w.\- ]+/g, "_")}`;
+          if (heldFiles.some((h) => h.path === path || h.name === f.name)) continue;
+          await upload(path, file);
+          cdFiles++;
+          add.push({ path, name: f.name, size: num(f.size), at: f.at ?? null, src: txt(f.src) });
+        }
+        const fillLines = !(held.lines ?? []).length && (d.lines ?? []).length > 0;
+        if (add.length || fillLines) {
+          cdTopped++;
+          if (APPLY) {
+            const upd: Record<string, unknown> = { files: [...heldFiles, ...add] };
+            if (fillLines)
+              upd.lines = (d.lines ?? []).map((l: any) => {
+                const { regId, sg, ...rest } = l;
+                const o: Record<string, unknown> = { ...rest, qty: num(l.qty) ?? 0 };
+                const s = feedName(sg);
+                if (s) o.sg = s;
+                const rk = regId ? toKey(regId) : null;
+                if (rk) o.regKey = rk;
+                return o;
+              });
+            const { error } = await sb.from("tiep_cusdocs").update(upd).eq("id", held.id);
+            if (error) fail(`tiep_cusdocs ${held.cusdec}: ${error.message}`);
+          }
+        } else cdSkipped++;
         continue;
       }
       const regKeys: string[] = [];
@@ -772,7 +806,7 @@ async function main() {
       });
     await insert("tiep_feedmap", fmRows, "id");
   }
-  log(`5b. CusDec invoices: ${cdRows.length} added with ${cdFiles} files (${cdSkipped} already in the app, left as they are). ` +
+  log(`5b. CusDec invoices: ${cdRows.length} added, ${cdTopped} already in the app given their missing files or lines, ${cdFiles} files in all (${cdSkipped} already complete, left as they are). ` +
     `Fish feed item map: ${fmRows.length} added (${X.feedmap.length - fmRows.length} already there), ` +
     `${fmRows.filter((r) => r.sg === "Marine Fish Feed").length} Marine Fish Feed, ${fmRows.filter((r) => r.sg === HNF).length} ${HNF}.`);
 

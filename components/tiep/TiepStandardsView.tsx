@@ -8,16 +8,21 @@ import { openTiepDoc } from "@/lib/tiep/actions";
 import {
   FEED_TYPES,
   GROUPS,
+  PK_HS,
+  PK_PASTE_COLS,
   fRatio,
   fdate,
   fk,
   normP,
   pkHsOrder,
   pkLabel,
+  pkParse,
   pkRates,
   r4,
   stdCheckGaps,
   stdList,
+  approvedMud,
+  mudMats,
   stdMud,
   stdShort,
   stdSub,
@@ -25,6 +30,7 @@ import {
   type Standard,
   type StdMaterial,
   type StdMud,
+  type StdPacking,
   type StdYield,
 } from "@/lib/tiep/model";
 
@@ -248,7 +254,13 @@ function MaterialsTable({ s }: { s: Standard }) {
 function PackingTables({ s }: { s: Standard }) {
   const R = pkRates(s);
   const P = s.packing ?? [];
-  if (!R) return <p className="note m-0">No packing materials loaded for this standard. Without them, MUDs claim no packing.</p>;
+  if (!R)
+    return (
+      <p className="note m-0">
+        No packing materials entered for this standard. Without them, MUDs claim no packing (only the boxes line, if the standard
+        has one). Use <b>Edit</b> → section 3 to enter Annexure P01.
+      </p>
+    );
   const hs = [...new Set(P.flatMap((sp) => (sp.items ?? []).map((i) => i.hs)))].sort((a, b) => pkHsOrder(a) - pkHsOrder(b));
   const prods = [...s.yields.map((y) => y.product), ...P.map((sp) => sp.product)].filter(
     (v, i, a) => a.findIndex((z) => normP(z) === normP(v)) === i,
@@ -269,7 +281,14 @@ function PackingTables({ s }: { s: Standard }) {
       <p className="note m-0">
         Pieces of each packing material per kg of exported product = annual approved quantity ÷ approved output kg, per product
         (all specifications of the product added together). On the MUD, packing is claimed per HS code and cancelled against
-        import lines <b>with the same HS code</b>, oldest first. Products with no P01 line claim no packing.
+        import lines <b>with the same HS code</b>, oldest first. Products with no P01 line claim no packing
+        {(() => {
+          const none = s.yields.map((y, i) => (R.kg[normP(y.product)] ? 0 : i + 1)).filter(Boolean);
+          if (!none.length) return "";
+          const list = none.length > 1 ? none.slice(0, -1).join(", ") + " and " + none[none.length - 1] : String(none[0]);
+          return ` (item${none.length > 1 ? "s" : ""} ${list} ${none.length > 1 ? "are" : "is"} exported with locally purchased packing)`;
+        })()}
+        .
       </p>
       <div className="scroll">
         <table className="tbl">
@@ -468,12 +487,34 @@ function Compare({ a, b }: { a: Standard; b: Standard }) {
 type YRow = { product: string; hs: string; yieldPct: string };
 type MRow = { mat: string; stage: string; hs: string; uom: string; grp: string; sub: string; annual: string; per1000: string };
 type QRow = { label: string; hs: string; uom: string; basis: string; per1000: string; grp: string; kind: string; kw: string };
+type PItem = { material: string; size: string; uom: string; conversion: string; hs: string; qty: string; price: string; value: string };
+type PSpec = { spec: string; ffItem: string; product: string; name: string; outputKg: string; items: PItem[] };
+
+const pItem = (): PItem => ({ material: "", size: "", uom: "Nos", conversion: "", hs: "", qty: "", price: "", value: "" });
+const toPSpecs = (list: StdPacking[] | null | undefined): PSpec[] =>
+  (list ?? []).map((sp) => ({
+    spec: String(sp.spec ?? ""),
+    ffItem: String(sp.ffItem ?? ""),
+    product: sp.product,
+    name: String(sp.name ?? ""),
+    outputKg: sp.outputKg ? String(sp.outputKg) : "",
+    items: (sp.items ?? []).map((it) => ({
+      material: it.material ?? "",
+      size: String(it.size ?? ""),
+      uom: String(it.uom ?? ""),
+      conversion: String(it.conversion ?? ""),
+      hs: it.hs ?? "",
+      qty: it.annualQty ? String(it.annualQty) : "",
+      price: it.unitPrice ? String(it.unitPrice) : "",
+      value: it.value ? String(it.value) : "",
+    })),
+  }));
 
 const s6 = (n: number) => (n ? String(+n.toFixed(6)) : "");
 
 function StandardEditor({ std, onClose, onSaved }: { std: Standard | null; onClose: () => void; onSaved: (id: string) => void }) {
   const { supabase, company, user, flash } = useApp();
-  const { reload } = useTiep();
+  const { reload, standards } = useTiep();
   const [name, setName] = useState(std?.name ?? "");
   const [short, setShort] = useState(std?.short ?? "");
   const [from, setFrom] = useState(std?.valid_from ?? "");
@@ -498,9 +539,34 @@ function StandardEditor({ std, onClose, onSaved }: { std: Standard | null; onClo
   const [qs, setQs] = useState<QRow[]>(() =>
     (std ? stdMud(std) : []).map((q) => ({ ...q, per1000: s6(q.per1000), basis: q.basis, kind: q.kind ? fk(q.kind) : "" })),
   );
+  const [ps, setPs] = useState<PSpec[]>(() => toPSpecs(std?.packing));
+  const [pkSource, setPkSource] = useState(std?.packing_source ?? "");
+  const [paste, setPaste] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const B = () => Number(basis) || 2124000;
+  /** Section 2 as edited, for the MUD lines it backs (their HS, unit and rate come from the approval). */
+  const msNow: StdMaterial[] = ms.map((m) => ({ mat: m.mat, stage: m.stage, hs: m.hs, uom: m.uom, grp: m.grp, sub: m.sub, annual: Number(m.annual) || 0, perKg: (Number(m.per1000) || 0) / 1000 }));
+  /** A MUD row as the approval backs it: its HS, unit and rate from section 2; null when no material backs it. */
+  const qApproved = (q: QRow) => {
+    const one: StdMud = { ...q, basis: q.basis === "boxes" ? "boxes" : "fish", per1000: Number(q.per1000) || 0 };
+    return mudMats(one, msNow).length ? approvedMud(one, msNow, Number(fcr) || 2) : null;
+  };
+  const prodNames = ys.map((y) => y.product.trim()).filter(Boolean);
+  const updSpec = (i: number, patch: Partial<PSpec>) => setPs((rows) => rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  const updItem = (i: number, k: number, patch: Partial<PItem>) =>
+    setPs((rows) => rows.map((r, j) => (j === i ? { ...r, items: r.items.map((it, m) => (m === k ? { ...it, ...patch } : it)) } : r)));
+  function applyPaste(mode: "replace" | "add") {
+    const r = pkParse(paste ?? "", prodNames);
+    if (r.errors.length)
+      return setMsg("Packing not pasted. " + r.errors.slice(0, 6).join("; ") + (r.errors.length > 6 ? ` (and ${r.errors.length - 6} more)` : "") + ".");
+    if (!r.packing.length) return setMsg("Nothing to paste.");
+    setPs((rows) => (mode === "replace" ? toPSpecs(r.packing) : [...rows, ...toPSpecs(r.packing)]));
+    setPaste(null);
+    setMsg(null);
+    flash(`${r.packing.reduce((a, b) => a + b.items.length, 0)} packing lines in ${r.packing.length} specifications pasted. Check them, then save.`);
+  }
+  const others = standards.filter((o) => o.id !== std?.id && (o.packing ?? []).length);
 
   const upd = <T,>(set: React.Dispatch<React.SetStateAction<T[]>>, i: number, patch: Partial<T>) =>
     set((rows) => rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
@@ -538,16 +604,53 @@ function StandardEditor({ std, onClose, onSaved }: { std: Standard | null; onClo
     if (materials.some((m) => !(m.perKg > 0))) return setMsg("Each material needs a quantity per 1,000 kg fish.");
     const mud: StdMud[] = qs
       .filter((q) => q.label.trim())
-      .map((q) => ({
-        label: q.label.trim(),
-        hs: q.hs.trim(),
-        uom: q.uom.trim(),
-        basis: q.basis === "boxes" ? "boxes" : "fish",
-        per1000: Number(q.per1000) || 0,
-        grp: q.grp,
-        kind: q.kind ? fk(q.kind) : "",
-        kw: q.kw.trim(),
-      }));
+      .map((q) => {
+        const one: StdMud = {
+          label: q.label.trim(),
+          hs: q.hs.trim(),
+          uom: q.uom.trim(),
+          basis: q.basis === "boxes" ? "boxes" : "fish",
+          per1000: Number(q.per1000) || 0,
+          grp: q.grp,
+          kind: q.kind ? fk(q.kind) : "",
+          kw: q.kw.trim(),
+        };
+        return approvedMud(one, materials, Number(fcr) || 2);
+      });
+    const packing: StdPacking[] = [];
+    for (const [i, sp] of ps.entries()) {
+      const items = sp.items
+        .filter((it) => it.hs.trim() || it.material.trim() || it.qty)
+        .map((it) => {
+          const q = Number(it.qty) || 0;
+          const up = Number(it.price) || 0;
+          return {
+            material: it.material.trim(),
+            size: it.size.trim(),
+            uom: it.uom.trim() || "Nos",
+            conversion: it.conversion.trim(),
+            hs: it.hs.trim(),
+            annualQty: q,
+            unitPrice: up || undefined,
+            value: Number(it.value) || (up ? Math.round(q * up * 100) / 100 : undefined),
+          };
+        });
+      if (!sp.product.trim() && !items.length) continue;
+      const label = `Packing specification #${i + 1}${sp.product ? ` (${sp.product})` : ""}`;
+      if (!prodNames.some((p) => normP(p) === normP(sp.product))) return setMsg(`${label}: choose one of the sales products in section 1.`);
+      if (!(Number(sp.outputKg) > 0)) return setMsg(`${label}: enter the approved output kg.`);
+      if (!items.length) return setMsg(`${label}: add at least one packing material.`);
+      if (items.some((it) => !it.hs.replace(/\D/g, "") || !(it.annualQty > 0)))
+        return setMsg(`${label}: each packing material needs an HS code and an annual quantity.`);
+      packing.push({
+        spec: sp.spec.trim(),
+        ffItem: sp.ffItem.trim(),
+        product: sp.product.trim(),
+        name: sp.name.trim() || sp.product.trim(),
+        outputKg: Number(sp.outputKg),
+        items,
+      });
+    }
     const nm = name.trim() || std?.name || "";
     if (!nm) return setMsg("Enter the standard's name.");
     const row = {
@@ -563,6 +666,10 @@ function StandardEditor({ std, onClose, onSaved }: { std: Standard | null; onClo
       yields,
       materials,
       mud,
+      packing,
+      packing_source: pkSource.trim() || null,
+      // The printed P01 totals describe the approval as loaded; they are dropped once the lines are edited.
+      packing_totals: JSON.stringify(packing) === JSON.stringify(std?.packing ?? []) ? (std?.packing_totals ?? null) : null,
     };
     setBusy(true);
     const res = std
@@ -642,7 +749,7 @@ function StandardEditor({ std, onClose, onSaved }: { std: Standard | null; onClo
         change either one and the other updates.
       </p>
 
-      <h3 className="text-[14px] font-semibold m-0">Sales product → raw fish (yield)</h3>
+      <h3 className="text-[14px] font-semibold m-0">1 · Sales product → raw fish (yield)</h3>
       <div className="scroll">
         <table className="tbl">
           <thead>
@@ -671,7 +778,7 @@ function StandardEditor({ std, onClose, onSaved }: { std: Standard | null; onClo
         </button>
       </div>
 
-      <h3 className="text-[14px] font-semibold m-0">Raw fish → raw materials</h3>
+      <h3 className="text-[14px] font-semibold m-0">2 · Raw fish → raw materials</h3>
       <div className="scroll">
         <table className="tbl">
           <thead>
@@ -733,8 +840,164 @@ function StandardEditor({ std, onClose, onSaved }: { std: Standard | null; onClo
         </button>
       </div>
 
-      <h3 className="text-[14px] font-semibold m-0">Lines claimed on the MUD form</h3>
-      <p className="note m-0">What the Material Utilization Declaration claims per kg of whole fish (or per box), and which import lines it draws on.</p>
+      <h3 className="text-[14px] font-semibold m-0">3 · Exported product → packing materials (Annexure P01)</h3>
+      <p className="note m-0">
+        Each specification of Annexure P01: the exported product it packs, its approved output kg, and the pieces of each packing
+        material per year. The MUD claims, per packing HS code, pieces per kg of product × kg sold, and cancels them against import
+        lines with the same HS code. Products without a specification claim no packing.
+      </p>
+      <div className="bar">
+        <button className="btn" type="button" onClick={() => setPaste(paste == null ? "" : null)}>
+          {paste == null ? "Paste from Excel" : "Close paste"}
+        </button>
+        {others.length > 0 && (
+          <select
+            className="control"
+            value=""
+            aria-label="Copy packing from another standard"
+            onChange={(e) => {
+              const o = others.find((z) => z.id === e.target.value);
+              if (!o) return;
+              if (ps.length && !window.confirm(`Replace the packing below with the packing of ${o.name}?`)) return;
+              setPs(toPSpecs(o.packing));
+              if (!pkSource) setPkSource(o.packing_source ?? "");
+            }}
+          >
+            <option value="">Copy packing from…</option>
+            {others.map((o) => (
+              <option key={o.id} value={o.id}>
+                {stdShort(o)} ({(o.packing ?? []).length} specifications)
+              </option>
+            ))}
+          </select>
+        )}
+        <label className="field flex-1">
+          P01 source (approval reference)
+          {inp(pkSource, setPkSource)}
+        </label>
+      </div>
+      {paste != null && (
+        <div className="grid gap-2">
+          <p className="note m-0">
+            Copy the rows from Excel (one row per packing material) with these columns in this order, then paste below:{" "}
+            <b>{PK_PASTE_COLS.join(" · ")}</b>. The exported product must match a sales product in section 1. Rows with the same
+            product and specification are grouped into one specification.
+          </p>
+          <textarea
+            className="control font-mono text-[12px]"
+            rows={6}
+            value={paste}
+            onChange={(e) => setPaste(e.target.value)}
+            placeholder={PK_PASTE_COLS.join("\t")}
+            aria-label="Packing rows pasted from Excel"
+          />
+          <div className="bar">
+            <button className="btn btn-primary" type="button" disabled={!paste.trim()} onClick={() => applyPaste("replace")}>
+              Replace packing with these rows
+            </button>
+            <button className="btn" type="button" disabled={!paste.trim() || !ps.length} onClick={() => applyPaste("add")}>
+              Add to the packing below
+            </button>
+          </div>
+        </div>
+      )}
+      <datalist id="pk-hs">
+        {PK_HS.map(([h, l]) => (
+          <option key={h} value={h}>
+            {l.replace(/^Packing: /, "")}
+          </option>
+        ))}
+      </datalist>
+      {ps.length === 0 ? (
+        <p className="note m-0">No packing entered. MUDs under this standard claim no packing.</p>
+      ) : (
+        <div className="scroll">
+          <table className="tbl">
+            <thead>
+              <tr>
+                <th>Packing material</th>
+                <th>Size</th>
+                <th>UoM</th>
+                <th>Conversion</th>
+                <th>HS</th>
+                <th className="num">Annual qty (Nos)</th>
+                <th className="num">Unit price</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              {ps.map((sp, i) => (
+                <Fragment key={i}>
+                  <tr className="bg-bg">
+                    <td colSpan={8}>
+                      <div className="flex flex-wrap gap-3 items-end">
+                        <span className="font-semibold">#{i + 1}</span>
+                        <label className="field">
+                          Exported product
+                          <select className="control" value={sp.product} onChange={(e) => updSpec(i, { product: e.target.value })}>
+                            <option value="">Choose…</option>
+                            {[...prodNames, ...(sp.product && !prodNames.some((p) => normP(p) === normP(sp.product)) ? [sp.product] : [])].map((p) => (
+                              <option key={p} value={p}>
+                                {p}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <label className="field">
+                          Specification
+                          {inp(sp.name, (v) => updSpec(i, { name: v }), { placeholder: "e.g. 10 kg carton" }, "w-[200px]")}
+                        </label>
+                        <label className="field">
+                          Spec no.
+                          {inp(sp.spec, (v) => updSpec(i, { spec: v }), {}, "w-[70px]")}
+                        </label>
+                        <label className="field">
+                          Approved output kg
+                          {inp(sp.outputKg, (v) => updSpec(i, { outputKg: v }), { type: "number", step: "any", min: "0" }, "w-[120px]")}
+                        </label>
+                        <span className="flex-1" />
+                        <button className="btn" type="button" onClick={() => updSpec(i, { items: [...sp.items, pItem()] })}>
+                          + Packing material
+                        </button>
+                        {del(() => setPs((r) => r.filter((_, j) => j !== i)))}
+                      </div>
+                    </td>
+                  </tr>
+                  {sp.items.map((it, k) => (
+                    <tr key={k}>
+                      <td>{inp(it.material, (v) => updItem(i, k, { material: v }), {}, "w-full min-w-[180px]")}</td>
+                      <td>{inp(it.size, (v) => updItem(i, k, { size: v }), {}, "w-[90px]")}</td>
+                      <td>{inp(it.uom, (v) => updItem(i, k, { uom: v }), {}, "w-[60px]")}</td>
+                      <td>{inp(it.conversion, (v) => updItem(i, k, { conversion: v }), {}, "w-[80px]")}</td>
+                      <td>{inp(it.hs, (v) => updItem(i, k, { hs: v }), { list: "pk-hs" }, "w-[110px] font-mono")}</td>
+                      <td>{inp(it.qty, (v) => updItem(i, k, { qty: v, value: "" }), { type: "number", step: "any", min: "0" }, "w-[110px]")}</td>
+                      <td>{inp(it.price, (v) => updItem(i, k, { price: v, value: "" }), { type: "number", step: "any", min: "0" }, "w-[90px]")}</td>
+                      <td>{del(() => updSpec(i, { items: sp.items.filter((_, m) => m !== k) }))}</td>
+                    </tr>
+                  ))}
+                </Fragment>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <div>
+        <button
+          className="btn"
+          type="button"
+          onClick={() => setPs((r) => [...r, { spec: "", ffItem: "", product: "", name: "", outputKg: "", items: [pItem()] }])}
+        >
+          + Add packing specification
+        </button>
+      </div>
+
+      <h3 className="text-[14px] font-semibold m-0">4 · Other lines claimed on the MUD form</h3>
+      <p className="note m-0">
+        What the Material Utilization Declaration claims per kg of whole fish (or per box), and which import lines it draws on. A
+        line whose register group (and, for fish feed, feed type) has materials in section 2 takes its HS code, unit and rate
+        from them, as the TIEP approval gives them; change those in section 2. The packing in section 3 is added to the MUD
+        automatically, one line per packing HS code; when a standard has packing, a boxes-based line here is left out.
+      </p>
       <div className="scroll">
         <table className="tbl">
           <thead>
@@ -751,18 +1014,22 @@ function StandardEditor({ std, onClose, onSaved }: { std: Standard | null; onClo
             </tr>
           </thead>
           <tbody>
-            {qs.map((q, i) => (
+            {qs.map((q, i) => {
+              const a = qApproved(q);
+              return (
               <tr key={i}>
                 <td>{inp(q.label, (v) => upd(setQs, i, { label: v }), {}, "w-[150px]")}</td>
-                <td>{inp(q.hs, (v) => upd(setQs, i, { hs: v }), {}, "w-[90px]")}</td>
-                <td>{inp(q.uom, (v) => upd(setQs, i, { uom: v }), {}, "w-[50px]")}</td>
+                <td>{a ? <span className="font-mono" title="From section 2 (the approval)">{a.hs || "–"}</span> : inp(q.hs, (v) => upd(setQs, i, { hs: v }), {}, "w-[90px]")}</td>
+                <td>{a ? <span title="From section 2 (the approval)">{a.uom || "–"}</span> : inp(q.uom, (v) => upd(setQs, i, { uom: v }), {}, "w-[50px]")}</td>
                 <td>
                   <select className="control" value={q.basis} onChange={(e) => upd(setQs, i, { basis: e.target.value })}>
                     <option value="fish">Whole fish</option>
                     <option value="boxes">Boxes (1 each)</option>
                   </select>
                 </td>
-                <td>{inp(q.per1000, (v) => upd(setQs, i, { per1000: v }), { type: "number", step: "any", min: "0" }, "w-[110px]")}</td>
+                <td className={a ? "num" : undefined}>
+                  {a ? <span title="From section 2 (the approval)">{fx(a.per1000, 4)}</span> : inp(q.per1000, (v) => upd(setQs, i, { per1000: v }), { type: "number", step: "any", min: "0" }, "w-[110px]")}
+                </td>
                 <td>
                   <select className="control" value={q.grp} onChange={(e) => upd(setQs, i, { grp: e.target.value })}>
                     <option value="">—</option>
@@ -782,7 +1049,8 @@ function StandardEditor({ std, onClose, onSaved }: { std: Standard | null; onClo
                 <td>{inp(q.kw, (v) => upd(setQs, i, { kw: v }), {}, "w-[90px]")}</td>
                 <td>{del(() => setQs((r) => r.filter((_, j) => j !== i)))}</td>
               </tr>
-            ))}
+              );
+            })}
           </tbody>
         </table>
       </div>
