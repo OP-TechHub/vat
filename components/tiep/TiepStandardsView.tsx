@@ -330,9 +330,9 @@ function PackingTables({ s }: { s: Standard }) {
           <table className="tbl">
             <thead>
               <tr>
-                <th>#</th>
-                <th>Specification (FF 03 product)</th>
-                <th>Packing material</th>
+                <th title="Annexure P01 specification number; (Item NN) after the name is the sales product's number in section 1">Item #</th>
+                <th className="num" title="Kg of product per carton, from the conversion">Kg</th>
+                <th>Yield fish</th>
                 <th>Size</th>
                 <th>UOM</th>
                 <th>Conversion</th>
@@ -344,36 +344,47 @@ function PackingTables({ s }: { s: Standard }) {
               </tr>
             </thead>
             <tbody>
-              {P.map((sp, si) =>
-                (sp.items ?? []).map((it, i) => (
-                  <tr key={si + "-" + i}>
-                    {i === 0 && (
-                      <>
-                        <td rowSpan={sp.items.length}>{sp.spec}</td>
-                        <td rowSpan={sp.items.length} className="whitespace-normal">
-                          <b>{sp.name}</b>
-                          <div className="text-[11px] text-muted">
-                            Item {sp.ffItem}: {sp.product}
-                          </div>
-                        </td>
-                      </>
-                    )}
-                    <td className="whitespace-normal">{it.material}</td>
-                    <td>{it.size}</td>
-                    <td>{it.uom}</td>
-                    <td>{it.conversion}</td>
-                    <td className="font-mono">{it.hs}</td>
-                    <td className="num">{fx(it.annualQty, 0)}</td>
-                    <td className="num">{fx(it.unitPrice, 2)}</td>
-                    <td className="num">{fx(it.value, 0)}</td>
-                    {i === 0 && (
-                      <td rowSpan={sp.items.length} className="num">
-                        {fx(sp.outputKg, 0)}
+              {P.map((sp, si) => {
+                const items = sp.items ?? [];
+                // Item # = the P01 specification number ("12. Center Cut…" or a short spec no.); the heading names the
+                // sales product by its number in section 1, as the approval does: "Center Cut (170g/190g) (Item 07)".
+                const title = sp.name || sp.spec || sp.product;
+                const lead = /^\s*(\d+)\s*[.)]\s*/.exec(title) ?? /^\s*(\d+)\s*[.)]\s*/.exec(sp.spec ?? "");
+                const specNo = lead?.[1] ?? (sp.spec && sp.spec.length <= 4 ? sp.spec : String(si + 1));
+                const heading = title.replace(/^\s*\d+\s*[.)]\s*/, "");
+                const yi = s.yields.findIndex((y) => normP(y.product) === normP(sp.product));
+                const item = yi >= 0 ? String(yi + 1).padStart(2, "0") : sp.ffItem || "";
+                const kg = items.map((it) => /^\s*([\d.]+)\s*kg/i.exec(String(it.conversion ?? ""))?.[1]).find(Boolean);
+                return (
+                  <Fragment key={si}>
+                    <tr>
+                      <td rowSpan={items.length + 1} className="align-middle text-center">
+                        {specNo}
                       </td>
-                    )}
-                  </tr>
-                )),
-              )}
+                      <td className="num font-semibold">{kg ?? ""}</td>
+                      <td colSpan={8} className="whitespace-normal font-semibold" title={`Sales product: ${sp.product}`}>
+                        {heading}
+                        {item ? ` (Item ${item})` : <span className="text-bad font-normal"> (not a sales product of section 1)</span>}
+                      </td>
+                      <td className="num font-semibold">{fx(sp.outputKg, 0)}</td>
+                    </tr>
+                    {items.map((it, i) => (
+                      <tr key={i}>
+                        <td></td>
+                        <td className="whitespace-normal">{it.material}</td>
+                        <td>{it.size}</td>
+                        <td>{it.uom}</td>
+                        <td>{it.conversion}</td>
+                        <td className="font-mono">{it.hs}</td>
+                        <td className="num">{fx(it.annualQty, 0)}</td>
+                        <td className="num">{fx(it.unitPrice, 2)}</td>
+                        <td className="num">{fx(it.value, 0)}</td>
+                        <td></td>
+                      </tr>
+                    ))}
+                  </Fragment>
+                );
+              })}
               <tr className="total">
                 <td colSpan={7}>
                   Total
