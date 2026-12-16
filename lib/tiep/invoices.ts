@@ -11,7 +11,10 @@ import {
   mudLbl,
   normP,
   pkHsOrder,
+  pkHeadingOf,
+  pkIsLid,
   pkLabel,
+  pkPerKg,
   pkRates,
   prodOf,
   sameLbl,
@@ -47,6 +50,10 @@ export interface InvoiceExt {
   tov?: Record<string, string> | null;
   /** Conversion standard chosen for this invoice instead of the one for its date. */
   std_id?: string | null;
+  /** Packing heading (P01 specification no., "" = none) for a sales line on this invoice only (lineKey → no.). */
+  pov?: Record<string, string> | null;
+  /** Left out of the MUD form: "rm:<claim label>" (table 2) and "pk:<line key>#<material no.>" (table 3). */
+  cons_x?: string[] | null;
   pl: Record<string, string | number> | null;
   pl_rows: PlRow[] | null;
   docs: Partial<Record<"invoice" | "packing" | "cusdec" | "other", DocRef>>;
@@ -203,6 +210,14 @@ export interface CalcLine {
   tov: boolean;
   /** TIEP item from the item mapping (as tiep unless tov). */
   tiepMapped: string;
+  /** Packing heading (P01 specification no.) the line is claimed under, "" = no packing. */
+  pack: string;
+  /** Packing heading chosen on this invoice instead of the system item's. */
+  pov: boolean;
+  /** Packing heading of the system item. */
+  packMapped: string;
+  /** Packing materials of the heading left out of the MUD (material numbers, from 1). */
+  pkx: number[];
   raw: number;
   mat: Record<string, number>;
   status: LineStatus;
@@ -222,6 +237,10 @@ export interface CalcInput {
   price?: number | null;
   amount?: number | null;
   date: string | null;
+  /** Packing heading chosen on the invoice (undefined = the system item's). */
+  pack?: string;
+  /** Packing materials left out of the MUD (material numbers, from 1). */
+  pkx?: number[];
 }
 
 /** Key of a sales line for a per-invoice TIEP item: item no. and description. */
@@ -271,10 +290,16 @@ export function calcLine(
     yov: false,
     tov: !!picked && !(mapped && "product" in mapped && normP(mapped.product) === normP(picked.product)),
     tiepMapped: mapped && "product" in mapped ? mapped.product : mapped && "missing" in mapped ? mapped.missing : "",
+    pack: "",
+    pov: false,
+    packMapped: (st && sk?.pack?.[st.id]) || "",
+    pkx: r.pkx ?? [],
     raw: 0,
     mat: {},
     status: "",
   };
+  o.pack = r.pack !== undefined ? r.pack : o.packMapped;
+  o.pov = r.pack !== undefined && r.pack !== o.packMapped;
   const ov = y && ctx.yov ? ctx.yov[y.product] : undefined;
   if (y && ov != null && num(ov) > 0 && Math.abs(num(ov) - num(o.yield)) > 1e-9) {
     o.yieldStd = o.yield;
@@ -336,7 +361,11 @@ export function invoiceRows(inv: SalesInvoice, lines: SalesLine[], ext: InvoiceE
     .filter((l) => !(l as SalesLine & { is_charge?: boolean }).is_charge)
     .map((l, i) => {
       const p = pl.find((x) => normP(x.desc) === normP(l.description));
+      const k = lineKey(l.item_code, l.description);
+      const pkx = (ext?.cons_x ?? []).filter((x) => x.startsWith(`pk:${k}#`)).map((x) => Number(x.slice(x.lastIndexOf("#") + 1)));
       return {
+        pack: ext?.pov && k in ext.pov ? String(ext.pov[k] ?? "") : undefined,
+        pkx,
         n: i + 1,
         inv: inv.invoice_no,
         code: l.item_code ?? "",
@@ -385,12 +414,40 @@ export function byLabel<T extends { label: string }>(list: T[] | null | undefine
 
 const roundQ = (x: number) => (x > 0 ? Math.max(1, Math.round(x)) : 0);
 
+/** A packing material of a sales line under its packing heading (table 3 of the Export Consumption page). */
+export interface PkLine {
+  /** "pk:<line key>#<material no.>", as held in cons_x. */
+  key: string;
+  n: number;
+  code: string;
+  desc: string;
+  heading: string;
+  /** Material number within the heading, from 1. */
+  no: number;
+  material: string;
+  size: string;
+  hs: string;
+  conversion: string;
+  perKg: number;
+  kg: number;
+  qty: number;
+  /** Lid of a two-piece carton: never claimed. */
+  lid: boolean;
+  /** Ticked: taken to the MUD form. */
+  on: boolean;
+}
+
+/** A raw material of table 2, ticked or not. */
+export type RmRow = Claim & { key: string; on: boolean };
+
 /**
  * Table 1 (sales → whole fish → raw material) and the claims of the MUD form. With Annexure P01 packing on the
- * standard (of the invoice, or of a line), one claim per packing HS code (pieces per kg of product × kg sold), and
- * no boxes-based line. `standards` resolves the standard of each sales line.
+ * standard (of the invoice, or of a line), no boxes-based line; packing is claimed per HS code from each sales line's
+ * packing heading: pieces per kg of the heading's conversion × kg sold (lids of two-piece cartons left out).
+ * `standards` resolves the standard of each sales line. `excl` holds what is left out of the MUD form
+ * ("rm:<claim label>"); packing materials left out come with the lines (CalcLine.pkx).
  */
-export function mudCompute(calc: CalcInvoice, st: Standard | null, plBoxes = 0, standards: Standard[] = []) {
+export function mudCompute(calc: CalcInvoice, st: Standard | null, plBoxes = 0, standards: Standard[] = [], excl: string[] = []) {
   const fcr = num(st?.fcr) || 2;
   const ok = calc.lines.filter((l) => l.status === "OK");
   const g = new Map<string, Row1>();
@@ -405,12 +462,16 @@ export function mudCompute(calc: CalcInvoice, st: Standard | null, plBoxes = 0, 
   const boxes = calc.lines.reduce((a, l) => a + l.boxes, 0) || num(plBoxes);
   const stOf = (id: string) => standards.find((x) => x.id === id) ?? st;
   const hasPk = ok.some((l) => pkRates(stOf(l.std))) || !!pkRates(st);
-  const claims: Claim[] = stdMud(st)
+  const off = new Set(excl);
+  const rm: RmRow[] = stdMud(st)
     .filter((c) => !(hasPk && c.basis === "boxes"))
     .map((c) => {
       const exact = c.basis === "boxes" ? boxes : (whole * num(c.per1000)) / 1000;
+      const label = mudLbl(c.label);
       return {
-        label: mudLbl(c.label),
+        key: "rm:" + label,
+        on: !off.has("rm:" + label),
+        label,
         hs: c.hs,
         uom: c.uom,
         grp: c.grp,
@@ -422,18 +483,31 @@ export function mudCompute(calc: CalcInvoice, st: Standard | null, plBoxes = 0, 
         req: c.basis === "boxes" ? Math.round(exact) : roundQ(exact),
       };
     });
+  const claims: Claim[] = rm.filter((r) => r.on).map(({ key: _k, on: _o, ...c }) => c);
+  // Packing: each sales line under its packing heading.
+  const pkLines: PkLine[] = [];
   const pk = new Map<string, { hs: string; exact: number }>();
   let pkKg = 0;
   for (const l of ok) {
-    const rr = pkRates(stOf(l.std))?.rates[normP(l.tiep)];
-    if (!rr) continue;
-    pkKg += l.qty;
-    for (const h in rr) {
-      if (!(rr[h] > 0)) continue;
-      const e = pk.get(hsD(h)) ?? { hs: h, exact: 0 };
-      e.exact += l.qty * rr[h];
-      pk.set(hsD(h), e);
-    }
+    const h = l.pack ? pkHeadingOf(stOf(l.std), l.pack) : undefined;
+    if (!h) continue;
+    let any = false;
+    (h.spec.items ?? []).forEach((it, i) => {
+      const lid = pkIsLid(h.spec, it);
+      const perKg = lid ? 0 : pkPerKg(h.spec, it);
+      const key = `pk:${lineKey(l.code, l.desc)}#${i + 1}`;
+      const on = !lid && !l.pkx.includes(i + 1);
+      pkLines.push({
+        key, n: l.n, code: l.code, desc: l.desc, heading: h.label, no: i + 1, material: it.material, size: it.size ?? "",
+        hs: it.hs, conversion: String(it.conversion ?? ""), perKg, kg: l.qty, qty: l.qty * perKg, lid, on,
+      });
+      if (!on || !(perKg > 0)) return;
+      any = true;
+      const e = pk.get(hsD(it.hs)) ?? { hs: it.hs, exact: 0 };
+      e.exact += l.qty * perKg;
+      pk.set(hsD(it.hs), e);
+    });
+    if (any) pkKg += l.qty;
   }
   for (const e of [...pk.values()].sort((a, b) => pkHsOrder(a.hs) - pkHsOrder(b.hs)))
     claims.push({
@@ -448,7 +522,7 @@ export function mudCompute(calc: CalcInvoice, st: Standard | null, plBoxes = 0, 
       exact: e.exact,
       req: roundQ(e.exact),
     });
-  return { st, fcr, rows1, whole, qty: ok.reduce((a, l) => a + l.qty, 0), boxes, claims };
+  return { st, fcr, rows1, whole, qty: ok.reduce((a, l) => a + l.qty, 0), boxes, claims, rm, pkLines, hasPk };
 }
 export type MudCalc = ReturnType<typeof mudCompute>;
 
@@ -546,6 +620,8 @@ export interface Subject {
   propAlloc: { label: string; alloc: AllocRow[] }[] | null;
   /** When the MUD was prioritised (allocated before the rest of the queue), else null. */
   prioAt: string | null;
+  /** Left out of the MUD form on the Export consumption page ("rm:<claim label>"). */
+  excl?: string[];
 }
 
 export interface Proposal {
@@ -578,7 +654,7 @@ export function computeProposals(subjects: Subject[], standards: Standard[], lin
   const short = new Map<string, { label: string; uom: string; short: number }[]>();
   for (const s of sorted) {
     if (!s.calc.lines.some((l) => l.status === "OK")) continue;
-    const M = mudCompute(s.calc, s.calc.std ?? stdFor(standards, s.date), s.plBoxes, standards);
+    const M = mudCompute(s.calc, s.calc.std ?? stdFor(standards, s.date), s.plBoxes, standards, s.excl);
     usedBefore.set(s.id, new Map(used));
     for (const c of M.claims) {
       const kept = byLabel(s.propAlloc, c.label);
@@ -678,6 +754,7 @@ export function queueSubjects(invoices: TiepInvoice[], groups: TiepGroup[]): Sub
       plBoxes: Number(v.ext?.pl?.totBoxes ?? 0),
       propAlloc: v.mud?.prop_alloc ?? null,
       prioAt: v.mud?.prio_at ?? null,
+      excl: v.ext?.cons_x ?? [],
     });
   }
   for (const g of groups) {

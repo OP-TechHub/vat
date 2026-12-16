@@ -458,6 +458,17 @@ export default function TiepInvoicesView({ type }: { type: "Export" | "Local" })
                       <td>
                         <b className="font-mono">{v.inv.invoice_no}</b>
                         {v.group && <div className="text-[11px] text-muted">in {v.group.group_name}</div>}
+                        {type === "Export" && v.calc.lines.length > 0 && (
+                          <div>
+                            <Link
+                              href={`/tiep/exports/${v.inv.id}`}
+                              className="btn py-0 px-2 text-[11.5px] no-underline mt-1"
+                              title="Export items, raw materials and packing; choose what goes to the MUD form"
+                            >
+                              Export consumption
+                            </Link>
+                          </div>
+                        )}
                       </td>
                       <td>{v.inv.invoice_date ? fdate(v.inv.invoice_date) : <span className="text-bad">missing</span>}</td>
                       <td>

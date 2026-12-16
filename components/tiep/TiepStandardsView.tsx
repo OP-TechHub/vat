@@ -15,6 +15,8 @@ import {
   fk,
   normP,
   pkHsOrder,
+  pkHeadings,
+  pkIsLid,
   pkLabel,
   pkParse,
   pkRates,
@@ -279,8 +281,11 @@ function PackingTables({ s }: { s: Standard }) {
   return (
     <>
       <p className="note m-0">
-        Pieces of each packing material per kg of exported product = annual approved quantity ÷ approved output kg, per product
-        (all specifications of the product added together). On the MUD, packing is claimed per HS code and cancelled against
+        For reference: pieces of each packing material per kg of exported product = annual approved quantity ÷ approved
+        output kg, per product (all specifications of the product added together). MUDs claim packing from the packing
+        heading of each sales line (System items & mapping, or the invoice’s Export consumption page): pieces per kg of
+        that heading’s conversion × kg sold. Where a specification lists a top and a bottom, they are the lid and box of
+        one carton, so only the bottom is counted. On the MUD, packing is claimed per HS code and cancelled against
         import lines <b>with the same HS code</b>, oldest first. Products with no P01 line claim no packing
         {(() => {
           const none = s.yields.map((y, i) => (R.kg[normP(y.product)] ? 0 : i + 1)).filter(Boolean);
@@ -344,17 +349,10 @@ function PackingTables({ s }: { s: Standard }) {
               </tr>
             </thead>
             <tbody>
-              {P.map((sp, si) => {
+              {pkHeadings(s).map(({ spec: sp, no: specNo, heading, item, kg }, si) => {
+                // Item # = the P01 specification number; the heading names the sales product by its number in
+                // section 1, as the approval does: "Center Cut (170g/190g) (Item 07)".
                 const items = sp.items ?? [];
-                // Item # = the P01 specification number ("12. Center Cut…" or a short spec no.); the heading names the
-                // sales product by its number in section 1, as the approval does: "Center Cut (170g/190g) (Item 07)".
-                const title = sp.name || sp.spec || sp.product;
-                const lead = /^\s*(\d+)\s*[.)]\s*/.exec(title) ?? /^\s*(\d+)\s*[.)]\s*/.exec(sp.spec ?? "");
-                const specNo = lead?.[1] ?? (sp.spec && sp.spec.length <= 4 ? sp.spec : String(si + 1));
-                const heading = title.replace(/^\s*\d+\s*[.)]\s*/, "");
-                const yi = s.yields.findIndex((y) => normP(y.product) === normP(sp.product));
-                const item = yi >= 0 ? String(yi + 1).padStart(2, "0") : sp.ffItem || "";
-                const kg = items.map((it) => /^\s*([\d.]+)\s*kg/i.exec(String(it.conversion ?? ""))?.[1]).find(Boolean);
                 return (
                   <Fragment key={si}>
                     <tr>
@@ -369,9 +367,16 @@ function PackingTables({ s }: { s: Standard }) {
                       <td className="num font-semibold">{fx(sp.outputKg, 0)}</td>
                     </tr>
                     {items.map((it, i) => (
-                      <tr key={i}>
+                      <tr key={i} className={pkIsLid(sp, it) ? "text-muted" : undefined}>
                         <td></td>
-                        <td className="whitespace-normal">{it.material}</td>
+                        <td className="whitespace-normal">
+                          {it.material}
+                          {pkIsLid(sp, it) && (
+                            <span className="chip ml-1.5" title="Top and bottom are one carton: only the bottom is claimed">
+                              lid, not claimed
+                            </span>
+                          )}
+                        </td>
                         <td>{it.size}</td>
                         <td>{it.uom}</td>
                         <td>{it.conversion}</td>

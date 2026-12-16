@@ -42,6 +42,8 @@ export interface MudSubject {
   exportE: string;
   invoice?: TiepInvoice;
   group?: TiepGroup;
+  /** Left out of the MUD form on the Export consumption page ("rm:<claim label>"). */
+  excl?: string[];
 }
 
 export function subjectOfInvoice(v: TiepInvoice): MudSubject {
@@ -56,6 +58,7 @@ export function subjectOfInvoice(v: TiepInvoice): MudSubject {
     mud: v.mud,
     exportE: v.exportE,
     invoice: v,
+    excl: v.ext?.cons_x ?? [],
   };
 }
 
@@ -88,7 +91,7 @@ export default function MudDialog({ subject: s, onClose }: { subject: MudSubject
   const status = s.mud?.status ?? "draft";
   const locked = status !== "draft";
   const st = s.calc.std ?? stdFor(standards, s.date);
-  const M = useMemo(() => mudCompute(s.calc, st, s.plBoxes, standards), [s.calc, st, s.plBoxes, standards]);
+  const M = useMemo(() => mudCompute(s.calc, st, s.plBoxes, standards, s.excl), [s.calc, st, s.plBoxes, standards, s.excl]);
   const own = useMemo(() => ownPlanned(cancels, s.mud?.id ?? null), [cancels, s.mud]);
 
   // Starting allocation: saved claims, else the kept allocation, else FIFO after the invoices before it.

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, type ChangeEvent } from "react";
+import { Fragment, useMemo, useState, type ChangeEvent } from "react";
 import * as XLSX from "xlsx";
 import { useApp } from "../AppShell";
 import { useTiep } from "./TiepProvider";
@@ -9,6 +9,8 @@ import {
   allProducts,
   downloadCsv,
   normP,
+  pkHeadingOf,
+  pkHeadings,
   r4,
   skuIsConfirmed,
   skuTarget,
@@ -17,29 +19,44 @@ import {
   stdList,
   stdShort,
   toCsv,
+  type PkHeading,
   type SkuItem,
+  type Standard,
 } from "@/lib/tiep/model";
 
 const STATUS_LABEL: Record<SkuItem["status"], string> = { confident: "Matched", review: "To review", none: "No TIEP item" };
 const fx0 = (v: number) => v.toLocaleString("en-US", { maximumFractionDigits: 0 });
+const fx1 = (v: number) => v.toLocaleString("en-US", { maximumFractionDigits: 1 });
+/** "2024/25" from a standard's short name or name, to find its columns in the Item Master sheet. */
+const periodOf = (s: Standard) => /(\d{4})\s*[/-]\s*(\d{2})/.exec(`${s.short ?? ""} ${s.name}`);
+const periodKey = (s: Standard) => {
+  const m = periodOf(s);
+  return m ? `${m[1]} ${m[2]}` : normP(stdShort(s));
+};
 
 /** Settings › System items & mapping (tab "sys") and Settings › TIEP items (tab "tiep"). */
 export default function TiepItemsView({ tab }: { tab: "sys" | "tiep" }) {
   const { supabase, company, user, flash } = useApp();
-  const { skus, standards, perm, reload } = useTiep();
+  const { skus, standards, perm, reload, invoices } = useTiep();
   const w = (tab === "tiep" ? perm.tiepItems.edit : perm.items.edit);
   const sts = useMemo(() => stdList(standards), [standards]);
   const prods = useMemo(() => allProducts(standards), [standards]);
   const [q, setQ] = useState("");
   const [st, setSt] = useState("");
   const [tp, setTp] = useState("");
+  const [recentOnly, setRecentOnly] = useState(false);
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [bulkTo, setBulkTo] = useState("");
   const [edit, setEdit] = useState<SkuItem | "new" | null>(null);
   const [editTiep, setEditTiep] = useState<string | "new" | null>(null);
   const [busy, setBusy] = useState(false);
+  /** Item nos. (or ids) of confirmed items opened for editing with Edit. */
+  const [unlocked, setUnlocked] = useState<Set<string>>(new Set());
 
   const isConf = (x: SkuItem) => skuIsConfirmed(x, skus);
+  const confKey = (x: SkuItem) => (x.code ? "c:" + normP(x.code) : "i:" + x.id);
+  /** A confirmed item's dropdowns stay locked until Edit is pressed. */
+  const locked = (x: SkuItem) => isConf(x) && !unlocked.has(confKey(x));
   const cnt = { confident: 0, review: 0, none: 0, unmapped: 0 };
   for (const x of skus) {
     if (skuUnmapped(x)) cnt.unmapped++;
@@ -47,6 +64,27 @@ export default function TiepItemsView({ tab }: { tab: "sys" | "tiep" }) {
   }
   const missing = skus.filter((x) => x.tiep && sts.some((s) => skuYield(x, s) == null)).length;
   const tieps = [...new Set(skus.map((x) => x.tiep).filter(Boolean) as string[])].sort();
+
+  /** Export invoices of the last 12 months per system item: invoices and kg sold. */
+  const recent = useMemo(() => {
+    const from = new Date();
+    from.setFullYear(from.getFullYear() - 1);
+    const f = from.toISOString().slice(0, 10);
+    const m = new Map<string, { inv: Set<string>; kg: number }>();
+    for (const t of invoices) {
+      if (t.inv.type !== "Export" || t.inv.void_ref || !t.inv.invoice_date || t.inv.invoice_date < f) continue;
+      for (const l of t.calc.lines) {
+        if (!l.sysItem) continue;
+        const k = normP(l.sysItem);
+        const e = m.get(k) ?? { inv: new Set<string>(), kg: 0 };
+        e.inv.add(t.inv.id);
+        e.kg += Number(l.qty) || 0;
+        m.set(k, e);
+      }
+    }
+    return m;
+  }, [invoices]);
+  const recentOf = (x: SkuItem) => recent.get(normP(x.item));
 
   const rows = useMemo(() => {
     const s = normP(q);
@@ -57,16 +95,17 @@ export default function TiepItemsView({ tab }: { tab: "sys" | "tiep" }) {
             (st === "conf"
               ? isConf(x)
               : st === "notconf"
-                ? !!x.tiep && !isConf(x)
+                ? !skuUnmapped(x) && !isConf(x)
                 : st === "unmapped"
                   ? skuUnmapped(x)
                   : !skuUnmapped(x) && x.status === st)) &&
           (!tp || (tp === "__none" ? !x.tiep : x.tiep === tp)) &&
+          (!recentOnly || !!recentOf(x)) &&
           (!s || normP(`${x.code ?? ""} ${x.item} ${x.tiep ?? ""}`).includes(s)),
       )
       .sort((a, b) => a.item.localeCompare(b.item));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [skus, q, st, tp]);
+  }, [skus, q, st, tp, recentOnly, recent]);
 
   const stamp = () => ({ updated_at: new Date().toISOString(), updated_by: user.id });
 
@@ -80,23 +119,49 @@ export default function TiepItemsView({ tab }: { tab: "sys" | "tiep" }) {
     await reload();
   }
 
-  /** Map one item. Changing the TIEP item clears the confirmation of its item no. */
-  function mapOne(x: SkuItem, val: string) {
-    const tiep = val === "__none" ? null : val || null;
-    const changed = tiep !== x.tiep;
+  /** Save a mapping change. Any change clears the confirmation of the item no. (every description under it). */
+  function change(x: SkuItem, patch: Record<string, unknown>, label: string) {
+    if (locked(x)) return;
+    const was = isConf(x);
     const same = x.code ? skus.filter((y) => y.id !== x.id && y.code && normP(y.code) === normP(x.code) && y.confirmed) : [];
-    void run(`${x.item} → ${tiep ?? "no TIEP item"}.`, () => [
-      supabase
-        .from("tiep_skumap")
-        .update({ tiep, status: tiep ? "confident" : "none", ...(changed ? { confirmed: false } : {}), ...stamp() })
-        .eq("id", x.id),
-      ...(changed ? same.map((y) => supabase.from("tiep_skumap").update({ confirmed: false, ...stamp() }).eq("id", y.id)) : []),
+    void run(label + (was ? " Confirmation cleared: confirm it again." : ""), () => [
+      supabase.from("tiep_skumap").update({ ...patch, confirmed: false, ...stamp() }).eq("id", x.id),
+      ...same.map((y) => supabase.from("tiep_skumap").update({ confirmed: false, ...stamp() }).eq("id", y.id)),
     ]);
   }
 
-  /** Confirmation is per item no.: every description under it changes together. */
+  /** Map one item to a TIEP item. */
+  function mapOne(x: SkuItem, val: string) {
+    const tiep = val === "__none" ? null : val || null;
+    if (tiep === x.tiep) return;
+    change(x, { tiep, status: tiep ? "confident" : "none" }, `${x.item} → ${tiep ?? "no TIEP item"}.`);
+  }
+
+  /** The item used under one standard: the TIEP item itself, or another product of that standard. */
+  function setUsed(x: SkuItem, s: Standard, v: string) {
+    const alt = { ...(x.alt ?? {}) };
+    if (!v || (x.tiep && normP(v) === normP(x.tiep))) delete alt[s.id];
+    else alt[s.id] = v;
+    change(x, { alt }, `${x.item}: under ${stdShort(s)} uses ${v || x.tiep}.`);
+  }
+
+  /** The Annexure P01 packing heading under one standard ("" = none). */
+  function setPack(x: SkuItem, s: Standard, no: string) {
+    const pack = { ...(x.pack ?? {}) };
+    if (no) pack[s.id] = no;
+    else delete pack[s.id];
+    const h = pkHeadingOf(s, no);
+    change(x, { pack }, `${x.item}: packing heading under ${stdShort(s)} ${h ? h.label : "cleared"}.`);
+  }
+
+  /** Confirmation is per item no.: every description under it changes together. Confirming locks the row again. */
   function confirm(x: SkuItem, on: boolean) {
     const docs = x.code ? skus.filter((y) => y.code && normP(y.code) === normP(x.code)) : [x];
+    setUnlocked((u) => {
+      const n = new Set(u);
+      n.delete(confKey(x));
+      return n;
+    });
     void run(`${x.code || x.item} ${on ? "confirmed" : "marked not confirmed"}${docs.length > 1 ? ` (${docs.length} descriptions)` : ""}.`, () =>
       docs.map((y) =>
         supabase
@@ -106,41 +171,67 @@ export default function TiepItemsView({ tab }: { tab: "sys" | "tiep" }) {
       ),
     );
   }
+  const setLock = (x: SkuItem, open: boolean) =>
+    setUnlocked((u) => {
+      const n = new Set(u);
+      if (open) n.add(confKey(x));
+      else n.delete(confKey(x));
+      return n;
+    });
 
   function bulk(kind: "map" | "ok") {
-    const ids = [...sel];
-    if (!ids.length) return;
+    const picked = [...sel].map((id) => skus.find((x) => x.id === id)).filter(Boolean) as SkuItem[];
+    if (!picked.length) return;
     if (kind === "map" && !bulkTo) return flash("Choose the TIEP item to map to.", true);
     const tiep = bulkTo === "__none" ? null : bulkTo;
-    void run(`Updated ${ids.length} item${ids.length === 1 ? "" : "s"}.`, () =>
-      ids
-        .map((id) => skus.find((x) => x.id === id)!)
-        .filter((x) => x && (kind === "map" || x.tiep))
+    const open = picked.filter((x) => !locked(x));
+    const skipped = picked.length - open.length;
+    void run(`Updated ${open.length} item${open.length === 1 ? "" : "s"}.${skipped ? ` ${skipped} confirmed item${skipped === 1 ? "" : "s"} left as they are (press Edit on the row to change one).` : ""}`, () =>
+      open
+        .filter((x) => kind === "map" || x.tiep)
         .map((x) =>
           supabase
             .from("tiep_skumap")
-            .update(kind === "map" ? { tiep, status: tiep ? "confident" : "none", ...stamp() } : { status: "confident", ...stamp() })
+            .update(kind === "map" ? { tiep, status: tiep ? "confident" : "none", confirmed: false, ...stamp() } : { status: "confident", ...stamp() })
             .eq("id", x.id),
         ),
     ).then(() => setSel(new Set()));
   }
 
+  /**
+   * Import a list of system items: any sheet with a Description column, or the "Item Master" sheet of the TIEP item
+   * master workbook, whose "Item used under …", "Packing Heading …", "Confirmed" and "Notes" columns are read too.
+   * Confirmed items in the register are not changed.
+   */
   async function importFile(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file || !company) return;
     const wb = XLSX.read(await file.arrayBuffer(), { type: "array", raw: true });
-    const A = XLSX.utils.sheet_to_json<string[]>(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: false, defval: "" });
+    const sheet = wb.SheetNames.find((n) => normP(n) === "item master") ?? wb.SheetNames[0];
+    const A = XLSX.utils.sheet_to_json<string[]>(wb.Sheets[sheet], { header: 1, raw: false, defval: "" });
     if (A.length < 2) return flash("The file needs a header row and at least one item.", true);
     const hdr = A[0].map((h) => normP(h));
     const f = (re: RegExp) => hdr.findIndex((h) => re.test(h));
-    const ci = { code: f(/^(item )?(no|code|number)$|item no|sku code/), item: f(/desc|item name|system item|^item$|product/), tiep: f(/tiep/) };
+    const ci = {
+      code: f(/^(item )?(no|code|number)$|item no|sku code/),
+      item: f(/desc|item name|system item|^item$|product/),
+      tiep: f(/^tiep item$/) >= 0 ? f(/^tiep item$/) : f(/tiep/),
+      conf: f(/^confirmed$/),
+      notes: f(/^notes?$/),
+    };
     if (ci.item < 0) return flash("Could not find a Description column.", true);
+    const per = sts.map((s) => {
+      const k = periodKey(s);
+      return { s, used: hdr.findIndex((h) => h.includes("item used") && h.includes(k)), pack: hdr.findIndex((h) => h.includes("packing") && h.includes(k)) };
+    });
     const byCode = new Map(skus.filter((x) => x.code).map((x) => [normP(x.code), x]));
     const byItem = new Map(skus.map((x) => [normP(x.item), x]));
     const inserts: Record<string, unknown>[] = [];
     const updates: { id: string; d: Record<string, unknown> }[] = [];
     let skip = 0;
+    let kept = 0;
+    const unknown = new Set<string>();
     for (const r of A.slice(1)) {
       const item = String(r[ci.item] ?? "").trim();
       const code = ci.code >= 0 ? String(r[ci.code] ?? "").trim() : "";
@@ -150,14 +241,56 @@ export default function TiepItemsView({ tab }: { tab: "sys" | "tiep" }) {
         continue;
       }
       const tiep = tRaw ? (prods.find((p) => normP(p) === normP(tRaw)) ?? "") : null;
+      // Item used and packing heading under each standard, as the sheet gives them.
+      const alt: Record<string, string> = {};
+      const pack: Record<string, string> = {};
+      for (const p of per) {
+        const u = p.used >= 0 ? String(r[p.used] ?? "").trim() : "";
+        if (u) {
+          const y = p.s.yields.find((v) => normP(v.product) === normP(u));
+          if (!y) unknown.add(`${u} (${stdShort(p.s)})`);
+          else if (!tiep || normP(y.product) !== normP(tiep)) alt[p.s.id] = y.product;
+        }
+        const h = p.pack >= 0 ? String(r[p.pack] ?? "").trim() : "";
+        if (h) {
+          const ph = pkHeadingOf(p.s, h);
+          if (!ph) unknown.add(`packing heading ${h.split("|")[0].trim()} (${stdShort(p.s)})`);
+          else pack[p.s.id] = ph.no;
+        }
+      }
+      const conf = ci.conf >= 0 && /^(yes|y|true|1|confirmed)$/i.test(String(r[ci.conf] ?? "").trim());
+      const notes = ci.notes >= 0 ? String(r[ci.notes] ?? "").trim() : "";
       const ex = (code && byCode.get(normP(code))) || byItem.get(normP(item));
       if (ex) {
+        if (isConf(ex)) {
+          kept++;
+          continue;
+        }
         const d: Record<string, unknown> = {};
         if (code && !ex.code) d.code = code;
+        const t = tiep != null ? tiep || null : ex.tiep;
         if (tiep != null && tiep !== (ex.tiep ?? "")) {
           d.tiep = tiep || null;
           d.status = tiep ? "confident" : normP(tRaw).includes("no") ? "none" : "review";
         }
+        if (t && per.some((p) => p.used >= 0)) {
+          const a = { ...(ex.alt ?? {}) };
+          for (const p of per) if (p.used >= 0) {
+            if (alt[p.s.id]) a[p.s.id] = alt[p.s.id];
+            else delete a[p.s.id];
+          }
+          if (JSON.stringify(a) !== JSON.stringify(ex.alt ?? {})) d.alt = a;
+        }
+        if (per.some((p) => p.pack >= 0)) {
+          const k = { ...(ex.pack ?? {}) };
+          for (const p of per) if (p.pack >= 0) {
+            if (pack[p.s.id]) k[p.s.id] = pack[p.s.id];
+            else delete k[p.s.id];
+          }
+          if (JSON.stringify(k) !== JSON.stringify(ex.pack ?? {})) d.pack = k;
+        }
+        if (notes && notes !== (ex.notes ?? "")) d.notes = notes;
+        if (conf && (t || ex.status === "none" || tiep === "")) Object.assign(d, { confirmed: true, confirmed_at: new Date().toISOString(), confirmed_by: user.id });
         if (Object.keys(d).length) updates.push({ id: ex.id, d: { ...d, ...stamp() } });
         else skip++;
       } else
@@ -166,29 +299,56 @@ export default function TiepItemsView({ tab }: { tab: "sys" | "tiep" }) {
           code: code || null,
           item,
           tiep: tiep || null,
+          alt: tiep ? alt : {},
+          pack,
           status: tiep ? "confident" : "review",
-          notes: tRaw && !tiep ? `TIEP item in file not recognised: ${tRaw}` : null,
+          notes: tRaw && !tiep ? `TIEP item in file not recognised: ${tRaw}` : notes || null,
           src: `Item import ${new Date().toISOString().slice(0, 10)}`,
           created_by: user.id,
+          ...(conf && tiep ? { confirmed: true, confirmed_at: new Date().toISOString(), confirmed_by: user.id } : {}),
         });
     }
-    void run(`Items imported: ${inserts.length} added, ${updates.length} updated, ${skip} unchanged.`, () => [
+    const extra =
+      (kept ? ` ${kept} confirmed item${kept === 1 ? "" : "s"} left as they are.` : "") +
+      (unknown.size ? ` Not found in the standards, so left out: ${[...unknown].slice(0, 6).join("; ")}${unknown.size > 6 ? ` and ${unknown.size - 6} more` : ""}.` : "");
+    void run(`Items imported: ${inserts.length} added, ${updates.length} updated, ${skip} unchanged.${extra}`, () => [
       ...(inserts.length ? [supabase.from("tiep_skumap").insert(inserts)] : []),
       ...updates.map((u) => supabase.from("tiep_skumap").update(u.d).eq("id", u.id)),
     ]);
   }
 
+  /** Download in the layout of the Item Master sheet. */
   function csv() {
     const out: (string | number)[][] = [
-      ["Item No", "System item (invoice description)", "TIEP item", "Status", ...sts.map((s) => "Item used under " + stdShort(s)), ...sts.map((s) => "Yield % " + stdShort(s)), "Confirmed", "Notes"],
+      [
+        "Recent Exports",
+        "No. of Invoices",
+        "Quantity (Kg)",
+        "Item No",
+        "System item (invoice description)",
+        "TIEP item",
+        "Status",
+        ...sts.flatMap((s) => [`${stdShort(s)} Item #`, `Item used under ${stdShort(s)}`, `Packing Heading ${stdShort(s)}`]),
+        ...sts.map((s) => `Yield % ${stdShort(s)}`),
+        "Confirmed",
+        "Notes",
+      ],
     ];
-    for (const x of [...skus].sort((a, b) => a.item.localeCompare(b.item)))
+    for (const x of [...skus].sort((a, b) => a.item.localeCompare(b.item))) {
+      const rc = recentOf(x);
       out.push([
+        rc ? "Yes" : "",
+        rc ? rc.inv.size : "",
+        rc ? Math.round(rc.kg * 100) / 100 : "",
         x.code ?? "",
         x.item,
         x.tiep ?? "",
         skuUnmapped(x) ? "not mapped" : x.status,
-        ...sts.map((s) => skuTarget(x, s)),
+        ...sts.flatMap((s) => {
+          const t = skuTarget(x, s);
+          const i = t ? s.yields.findIndex((y) => normP(y.product) === normP(t)) : -1;
+          return [i >= 0 ? i + 1 : "", t, pkHeadingOf(s, x.pack?.[s.id])?.label ?? ""];
+        }),
         ...sts.map((s) => {
           const y = skuYield(x, s);
           return y == null ? "" : r4(y * 100);
@@ -196,18 +356,75 @@ export default function TiepItemsView({ tab }: { tab: "sys" | "tiep" }) {
         isConf(x) ? "Yes" : "",
         x.notes ?? "",
       ]);
+    }
     downloadCsv(`TIEP_Item_Master_${new Date().toISOString().slice(0, 10)}.csv`, toCsv(out));
   }
 
   const allSel = rows.length > 0 && rows.every((x) => sel.has(x.id));
   const tiepSelect = (value: string, first: string, onChange: (v: string) => void, disabled = false) => (
-    <select className="control max-w-[240px]" value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
+    <select className="control max-w-[220px]" value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
       <option value="">{first}</option>
       {prods.map((p) => (
         <option key={p}>{p}</option>
       ))}
     </select>
   );
+
+  /** "Item used under" dropdown: the products of that standard (section 1). */
+  const usedCell = (x: SkuItem, s: Standard, lock: boolean) => {
+    const t = skuTarget(x, s);
+    const listed = s.yields.some((y) => normP(y.product) === normP(t));
+    if (!w || !x.tiep) return t ? <span className={listed ? "" : "text-bad"}>{t}</span> : <span className="text-muted">—</span>;
+    return (
+      <select className={"control max-w-[220px]" + (listed ? "" : " border-bad text-bad")} value={t} disabled={lock || busy} onChange={(e) => setUsed(x, s, e.target.value)}>
+        {!listed && <option value={t}>{t} (not in {stdShort(s)})</option>}
+        {s.yields.map((y, i) => (
+          <option key={y.product} value={y.product}>
+            {i + 1}. {y.product}
+          </option>
+        ))}
+      </select>
+    );
+  };
+
+  /** "Packing heading" dropdown: the Annexure P01 specifications of that standard, those of the item used first. */
+  const packCell = (x: SkuItem, s: Standard, lock: boolean) => {
+    const hs = pkHeadings(s);
+    const key = x.pack?.[s.id] ?? "";
+    const cur = pkHeadingOf(s, key);
+    const t = skuTarget(x, s);
+    const other = cur && t && normP(cur.product) !== normP(t);
+    if (!w)
+      return cur ? (
+        <span title={cur.label}>
+          {cur.label}
+          {other && <span className="chip chip-open ml-1">other product</span>}
+        </span>
+      ) : (
+        <span className="text-muted">{key ? `${key} (not in P01)` : "—"}</span>
+      );
+    if (!hs.length) return <span className="text-muted text-[12px]">No P01 in {stdShort(s)}</span>;
+    const mine = hs.filter((h) => t && normP(h.product) === normP(t));
+    const rest = hs.filter((h) => !mine.includes(h));
+    const opt = (h: PkHeading) => (
+      <option key={h.no} value={h.no}>
+        {h.label}
+      </option>
+    );
+    return (
+      <>
+        <select className="control max-w-[300px]" value={cur?.no ?? key} title={cur?.label} disabled={lock || busy || !x.tiep} onChange={(e) => setPack(x, s, e.target.value)}>
+          <option value="">— none (local packing) —</option>
+          {key && !cur && <option value={key}>{key} (not in P01)</option>}
+          {mine.length > 0 && <optgroup label={`For ${t}`}>{mine.map(opt)}</optgroup>}
+          {rest.length > 0 && <optgroup label={mine.length ? "Other headings" : "All headings"}>{rest.map(opt)}</optgroup>}
+        </select>
+        {other && <div className="text-[11px] text-warn">Packs Item {cur.item || "?"} ({cur.product}), not the item used</div>}
+      </>
+    );
+  };
+
+  const cols = 11 + sts.length * 4 + (w ? 1 : 0);
 
   return (
     <div className="panel">
@@ -220,9 +437,12 @@ export default function TiepItemsView({ tab }: { tab: "sys" | "tiep" }) {
       ) : (
         <p className="note m-0">
           System items are the items on invoices and sales lists (Business Central item no. and description). Each one is
-          mapped to a TIEP item, the product as listed in the TIEP approval; the TIEP item’s yield converts the quantity sold
-          back to whole (round) fish. System items with no TIEP item (by-products, charges, non-fish) are left out of the
-          consumption.
+          mapped to a TIEP item, and under each conversion standard to the item used (section 1 of the standard, which
+          gives the yield) and the Annexure P01 packing heading it is exported under. MUDs claim packing from
+          this heading (pieces per kg of its conversion × kg sold) unless another is chosen on an invoice’s Export
+          consumption page; with no heading, no packing is claimed. System items with no TIEP item
+          (by-products, charges, non-fish) are left out of the consumption. Once an item is confirmed its dropdowns are
+          locked; press <b>Edit</b> on the row to change it, which asks for a new confirmation.
         </p>
       )}
       <Tiles
@@ -234,6 +454,7 @@ export default function TiepItemsView({ tab }: { tab: "sys" | "tiep" }) {
               ]
             : [
                 { k: "System items", v: fx0(skus.length) },
+                { k: "Recent exports", v: fx0(skus.filter((x) => recentOf(x)).length) },
                 { k: "Matched", v: fx0(cnt.confident) },
                 { k: "To review", v: fx0(cnt.review), tone: cnt.review ? "w" : "" },
                 { k: "No TIEP item", v: fx0(cnt.none) },
@@ -274,9 +495,13 @@ export default function TiepItemsView({ tab }: { tab: "sys" | "tiep" }) {
                 <option value="__none">No TIEP item</option>
               </select>
             </label>
+            <label className="inline-flex gap-1.5 items-center pb-1.5 text-[13px] cursor-pointer">
+              <input type="checkbox" checked={recentOnly} onChange={(e) => setRecentOnly(e.target.checked)} />
+              Recent exports only
+            </label>
             <span className="flex-1" />
             {w && (
-              <label className="btn cursor-pointer">
+              <label className="btn cursor-pointer" title="A list of items, or the Item Master sheet of the TIEP item master workbook">
                 Import items (CSV / Excel)
                 <input type="file" accept=".csv,.txt,.xlsx,.xls" hidden onChange={importFile} />
               </label>
@@ -328,15 +553,27 @@ export default function TiepItemsView({ tab }: { tab: "sys" | "tiep" }) {
                       />
                     </th>
                   )}
+                  <th title="On an export invoice in the last 12 months">Recent exports</th>
+                  <th className="num">No. of invoices</th>
+                  <th className="num">Quantity (kg)</th>
                   <th>Item no.</th>
                   <th>System item (invoice description)</th>
                   <th>TIEP item</th>
+                  <th>Status</th>
+                  {sts.map((s) => (
+                    <Fragment key={s.id}>
+                      <th className="num" title={`Number of the item used in section 1 of ${stdShort(s)}`}>
+                        {stdShort(s)} item #
+                      </th>
+                      <th>Item used under {stdShort(s)}</th>
+                      <th>Packing heading {stdShort(s)}</th>
+                    </Fragment>
+                  ))}
                   {sts.map((s) => (
                     <th key={s.id} className="num">
-                      Yield · {stdShort(s)}
+                      Yield % {stdShort(s)}
                     </th>
                   ))}
-                  <th>Status</th>
                   <th>Confirmed</th>
                   <th>Notes</th>
                   {w && <th></th>}
@@ -345,85 +582,115 @@ export default function TiepItemsView({ tab }: { tab: "sys" | "tiep" }) {
               <tbody>
                 {!rows.length ? (
                   <tr>
-                    <td colSpan={sts.length + 8} className="note">
+                    <td colSpan={cols} className="note">
                       {skus.length ? "No items match these filters." : "No items yet. Add them one by one or import a list."}
                     </td>
                   </tr>
                 ) : (
-                  rows.map((x) => (
-                    <tr key={x.id}>
-                      {w && (
-                        <td>
-                          <input
-                            type="checkbox"
-                            aria-label={`Select ${x.item}`}
-                            checked={sel.has(x.id)}
-                            onChange={(e) =>
-                              setSel((s) => {
-                                const n = new Set(s);
-                                if (e.target.checked) n.add(x.id);
-                                else n.delete(x.id);
-                                return n;
-                              })
-                            }
-                          />
-                        </td>
-                      )}
-                      <td className="font-mono">{x.code ?? ""}</td>
-                      <td className="whitespace-normal min-w-[240px]">{x.item}</td>
-                      <td>
-                        {w
-                          ? tiepSelect(x.tiep ?? "", x.status === "none" ? "No TIEP item" : "— not mapped —", (v) => mapOne(x, v || "__none"), busy)
-                          : (x.tiep ?? <span className="text-muted">—</span>)}
-                      </td>
-                      {sts.map((s) => {
-                        if (!x.tiep) return <td key={s.id}></td>;
-                        const y = skuYield(x, s);
-                        const alt = x.alt?.[s.id];
-                        return (
-                          <td key={s.id} className="num">
-                            {y == null ? (
-                              <span className="chip chip-bad">Not in {stdShort(s)}</span>
-                            ) : (
-                              <>
-                                {(y * 100).toFixed(0)}%{alt && <div className="text-[11px] text-muted">as {alt}</div>}
-                              </>
-                            )}
+                  rows.map((x) => {
+                    const rc = recentOf(x);
+                    const conf = isConf(x);
+                    const lock = locked(x);
+                    return (
+                      <tr key={x.id} className={conf ? (lock ? "bg-good-soft/40" : "bg-warn-soft/40") : undefined}>
+                        {w && (
+                          <td>
+                            <input
+                              type="checkbox"
+                              aria-label={`Select ${x.item}`}
+                              checked={sel.has(x.id)}
+                              onChange={(e) =>
+                                setSel((s) => {
+                                  const n = new Set(s);
+                                  if (e.target.checked) n.add(x.id);
+                                  else n.delete(x.id);
+                                  return n;
+                                })
+                              }
+                            />
                           </td>
-                        );
-                      })}
-                      <td>{skuUnmapped(x) ? <span className="chip chip-bad">Not mapped</span> : <span className={"chip " + (x.status === "confident" ? "chip-done" : x.status === "review" ? "chip-open" : "")}>{STATUS_LABEL[x.status]}</span>}</td>
-                      <td>
-                        {x.tiep &&
-                          (w ? (
-                            <label className="inline-flex gap-1.5 items-center cursor-pointer">
-                              <input type="checkbox" checked={isConf(x)} disabled={busy} onChange={(e) => confirm(x, e.target.checked)} />
-                              {isConf(x) ? <span className="chip chip-done">Confirmed</span> : <span className="text-muted">Not confirmed</span>}
-                            </label>
-                          ) : isConf(x) ? (
-                            <span className="chip chip-done">Confirmed</span>
+                        )}
+                        <td>{rc ? <span className="chip chip-part">Yes</span> : ""}</td>
+                        <td className="num">{rc ? rc.inv.size : ""}</td>
+                        <td className="num">{rc ? fx1(rc.kg) : ""}</td>
+                        <td className="font-mono">{x.code ?? ""}</td>
+                        <td className="whitespace-normal min-w-[240px]">{x.item}</td>
+                        <td>
+                          {w
+                            ? tiepSelect(x.tiep ?? "", x.status === "none" ? "No TIEP item" : "— not mapped —", (v) => mapOne(x, v || "__none"), busy || lock)
+                            : (x.tiep ?? <span className="text-muted">—</span>)}
+                        </td>
+                        <td>{skuUnmapped(x) ? <span className="chip chip-bad">Not mapped</span> : <span className={"chip " + (x.status === "confident" ? "chip-done" : x.status === "review" ? "chip-open" : "")}>{STATUS_LABEL[x.status]}</span>}</td>
+                        {sts.map((s) => {
+                          const t = skuTarget(x, s);
+                          const i = t ? s.yields.findIndex((y) => normP(y.product) === normP(t)) : -1;
+                          return (
+                            <Fragment key={s.id}>
+                              <td className="num">{i >= 0 ? i + 1 : ""}</td>
+                              <td>{usedCell(x, s, lock)}</td>
+                              <td className="whitespace-normal min-w-[200px]">{x.tiep ? packCell(x, s, lock) : ""}</td>
+                            </Fragment>
+                          );
+                        })}
+                        {sts.map((s) => {
+                          if (!x.tiep) return <td key={s.id}></td>;
+                          const y = skuYield(x, s);
+                          return (
+                            <td key={s.id} className="num">
+                              {y == null ? <span className="chip chip-bad">Not in {stdShort(s)}</span> : `${r4(y * 100)}%`}
+                            </td>
+                          );
+                        })}
+                        <td>
+                          {skuUnmapped(x) ? (
+                            ""
+                          ) : conf ? (
+                            <span className="inline-flex gap-1.5 items-center">
+                              <span className="chip chip-done">Confirmed</span>
+                              {w &&
+                                (lock ? (
+                                  <button className="btn py-0" type="button" disabled={busy} onClick={() => setLock(x, true)} title="Unlock the dropdowns of this item no.">
+                                    Edit
+                                  </button>
+                                ) : (
+                                  <>
+                                    <span className="text-[11px] text-warn">editing</span>
+                                    <button className="btn py-0" type="button" onClick={() => setLock(x, false)} title="Lock again without changes">
+                                      Done
+                                    </button>
+                                  </>
+                                ))}
+                            </span>
+                          ) : w ? (
+                            <button className="btn py-0" type="button" disabled={busy} onClick={() => confirm(x, true)} title="Lock the mapping of this item no.">
+                              Confirm
+                            </button>
                           ) : (
                             <span className="text-muted">Not confirmed</span>
-                          ))}
-                      </td>
-                      <td className="whitespace-normal max-w-[200px] text-muted">{x.notes}</td>
-                      {w && (
-                        <td>
-                          <button className="btn py-0" type="button" onClick={() => setEdit(x)}>
-                            Edit
-                          </button>
+                          )}
                         </td>
-                      )}
-                    </tr>
-                  ))
+                        <td className="whitespace-normal max-w-[200px] text-muted">{x.notes}</td>
+                        {w && (
+                          <td>
+                            <button className="btn py-0" type="button" onClick={() => setEdit(x)} title="Item no., description, status, notes; delete">
+                              Details
+                            </button>
+                          </td>
+                        )}
+                      </tr>
+                    );
+                  })
                 )}
               </tbody>
             </table>
           </div>
           <p className="note m-0">
-            Showing {rows.length} of {skus.length} system items. Change the TIEP item in the list to map an item straight
-            away, or tick several and use Map selected to. Edit sets the item no., notes and the product to use under a
-            standard that does not list the TIEP item. Confirming covers every description of the same item no.
+            Showing {rows.length} of {skus.length} system items. Recent exports: export invoices dated in the last 12
+            months. Pick the item used and the packing heading under each standard from the dropdowns; the item # and
+            yield follow from the item used. Confirm locks the row (every description of the same item no.); Edit unlocks
+            it, and any change then clears the confirmation until it is confirmed again. Details sets the item no.,
+            description, status and notes. Import reads a list of items or the Item Master sheet of the TIEP item master
+            workbook (confirmed items are not changed).
           </p>
         </>
       )}
@@ -510,13 +777,13 @@ function TiepItems({ onEdit, canEdit }: { onEdit: (n: string | "new") => void; c
 function SkuEditor({ item: x, onClose }: { item: SkuItem | null; onClose: () => void }) {
   const { supabase, company, user, flash } = useApp();
   const { skus, standards, perm, reload } = useTiep();
-  const sts = stdList(standards);
   const prods = allProducts(standards);
+  // A confirmed item's mapping is changed in the list, after Edit; here only its code, description and notes.
+  const conf = !!x && skuIsConfirmed(x, skus);
   const [code, setCode] = useState(x?.code ?? "");
   const [item, setItem] = useState(x?.item ?? "");
   const [tiep, setTiep] = useState(x?.tiep ?? "");
   const [status, setStatus] = useState<SkuItem["status"]>(x?.status ?? "confident");
-  const [alt, setAlt] = useState<Record<string, string>>(x?.alt ?? {});
   const [notes, setNotes] = useState(x?.notes ?? "");
   const [msg, setMsg] = useState<string | null>(null);
 
@@ -525,13 +792,10 @@ function SkuEditor({ item: x, onClose }: { item: SkuItem | null; onClose: () => 
     if (!item.trim()) return setMsg("Enter the item description.");
     const dup = skus.find((o) => o.id !== x?.id && (normP(o.item) === normP(item) || (code && o.code && normP(o.code) === normP(code))));
     if (dup) return setMsg(`That item is already in the master (${dup.item}).`);
-    const altClean = Object.fromEntries(Object.entries(alt).filter(([, v]) => v));
     const row = {
       code: code.trim() || null,
       item: item.trim(),
-      tiep: tiep || null,
-      alt: altClean,
-      status: tiep ? status : "none",
+      ...(conf ? {} : { tiep: tiep || null, status: tiep ? status : "none" }),
       notes: notes.trim() || null,
     };
     const res = x
@@ -588,6 +852,7 @@ function SkuEditor({ item: x, onClose }: { item: SkuItem | null; onClose: () => 
           <select
             className="control"
             value={tiep}
+            disabled={conf}
             onChange={(e) => {
               setTiep(e.target.value);
               if (!e.target.value) setStatus("none");
@@ -602,31 +867,18 @@ function SkuEditor({ item: x, onClose }: { item: SkuItem | null; onClose: () => 
         </label>
         <label className="field">
           Status
-          <select className="control" value={status} onChange={(e) => setStatus(e.target.value as SkuItem["status"])}>
+          <select className="control" value={status} disabled={conf} onChange={(e) => setStatus(e.target.value as SkuItem["status"])}>
             <option value="confident">Matched</option>
             <option value="review">To review</option>
             <option value="none">No TIEP item</option>
           </select>
         </label>
       </div>
-      {sts.length > 0 && (
-        <>
-          <p className="note m-0">If the TIEP item is not listed in a standard, choose the item to use under that standard:</p>
-          <div className="bar">
-            {sts.map((s) => (
-              <label key={s.id} className="field">
-                Under {stdShort(s)}
-                <select className="control" value={alt[s.id] ?? ""} onChange={(e) => setAlt((a) => ({ ...a, [s.id]: e.target.value }))}>
-                  <option value="">Same as TIEP item</option>
-                  {prods.map((p) => (
-                    <option key={p}>{p}</option>
-                  ))}
-                </select>
-              </label>
-            ))}
-          </div>
-        </>
-      )}
+      <p className="note m-0">
+        {conf
+          ? "This item no. is confirmed: its TIEP item, status, item used and packing heading are locked. Press Edit on its row in the list to change them."
+          : "The item used and the packing heading under each standard are chosen in the list."}
+      </p>
       <label className="field">
         Notes
         <input className="control" value={notes} onChange={(e) => setNotes(e.target.value)} />

@@ -261,6 +261,8 @@ export interface SkuItem {
   item: string;
   tiep: string | null;
   alt: Record<string, string>;
+  /** {standard id: Annexure P01 specification number}: the packing heading the item is exported under. */
+  pack?: Record<string, string> | null;
   status: "confident" | "review" | "none";
   notes: string | null;
   src: string | null;
@@ -512,6 +514,16 @@ export const pkHsOrder = (hs: string) => {
   return i < 0 ? 99 : i;
 };
 
+/**
+ * A "Top" packing line of a specification that also has a "Bottom" line: the lid of a two-piece carton. Top and
+ * bottom are one box, so only the bottom is claimed; the top stays in the approval as listed but adds nothing to the rates.
+ */
+export function pkIsLid(sp: StdPacking, it: StdPackItem): boolean {
+  const top = /\btop\b/i;
+  const bottom = /\bbottom\b/i;
+  return top.test(it.material ?? "") && !bottom.test(it.material ?? "") && (sp.items ?? []).some((o) => o !== it && bottom.test(o.material ?? ""));
+}
+
 const pkCache = new WeakMap<object, { rates: Record<string, Record<string, number>>; kg: Record<string, number> }>();
 /**
  * Pieces of each packing HS per kg of exported product, per product (normP): Σ annual qty ÷ Σ approved output kg
@@ -529,6 +541,7 @@ export function pkRates(st: Standard | null | undefined) {
     kg[k] = (kg[k] ?? 0) + num(sp.outputKg);
     const o = (out[k] ??= {});
     for (const it of sp.items ?? []) {
+      if (pkIsLid(sp, it)) continue; // lid and box are one carton: only the bottom is claimed
       const h = it.hs || "";
       o[h] = (o[h] ?? 0) + num(it.annualQty);
     }
@@ -538,6 +551,56 @@ export function pkRates(st: Standard | null | undefined) {
   pkCache.set(st, r);
   return r;
 }
+/** One Annexure P01 specification as a packing heading, as the approval and the Item Master sheet show it. */
+export interface PkHeading {
+  /** Specification number ("12", "02"): the key a system item stores in `pack`. */
+  no: string;
+  /** Specification name without its number: "Center Cut (170g/190g)". */
+  heading: string;
+  /** Sales product it packs, and that product's number in section 1 ("07"), or "" when it is not one. */
+  product: string;
+  item: string;
+  /** Kg of product per carton, from the conversion ("5kg:1" → "5"), or "". */
+  kg: string;
+  /** "12 | Center Cut (170g/190g) (Item 07) | 5kg" */
+  label: string;
+  spec: StdPacking;
+}
+
+/** The packing headings of a standard, in Annexure P01 order. */
+export function pkHeadings(st: Standard | null | undefined): PkHeading[] {
+  const lead = /^\s*(\d+)\s*[.)]\s*/;
+  return (st?.packing ?? []).map((sp, i) => {
+    const title = sp.name || sp.spec || sp.product;
+    const m = lead.exec(title) ?? lead.exec(sp.spec ?? "");
+    const no = m?.[1] ?? (sp.spec && sp.spec.length <= 4 ? sp.spec : String(i + 1));
+    const heading = title.replace(lead, "");
+    const yi = st!.yields.findIndex((y) => normP(y.product) === normP(sp.product));
+    const item = yi >= 0 ? String(yi + 1).padStart(2, "0") : "";
+    const kg = (sp.items ?? []).map((it) => /^\s*([\d.]+)\s*kg/i.exec(String(it.conversion ?? ""))?.[1]).find(Boolean) ?? "";
+    const label = [no, heading + (item ? ` (Item ${item})` : ""), kg ? kg + "kg" : ""].filter(Boolean).join(" | ");
+    return { no, heading, product: sp.product, item, kg, label, spec: sp };
+  });
+}
+
+/**
+ * Pieces of a packing material per kg of exported product under its heading: pieces ÷ carton kg from the conversion
+ * ("5kg:25" → 5), as the Export Consumption sheet works it out; without a readable conversion, annual qty ÷ output kg.
+ */
+export function pkPerKg(sp: StdPacking, it: StdPackItem): number {
+  const m = /([\d.]+)\s*kg\s*:\s*([\d.]+)/i.exec(String(it.conversion ?? ""));
+  if (m && Number(m[1]) > 0) return Number(m[2]) / Number(m[1]);
+  return num(sp.outputKg) > 0 ? num(it.annualQty) / num(sp.outputKg) : 0;
+}
+
+/** The packing heading a system item uses under a standard: by its stored number, else by the number a label starts with. */
+export function pkHeadingOf(st: Standard | null | undefined, key: string | null | undefined): PkHeading | undefined {
+  const k = String(key ?? "").split("|")[0].trim();
+  if (!k) return undefined;
+  const hs = pkHeadings(st);
+  return hs.find((h) => h.no === k) ?? (/^\d+$/.test(k) ? hs.find((h) => /^\d+$/.test(h.no) && Number(h.no) === Number(k)) : undefined);
+}
+
 /** Column order of the P01 rows pasted into Settings › Conversion Standards (one row per packing material). */
 export const PK_PASTE_COLS = [
   "Exported product",
