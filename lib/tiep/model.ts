@@ -1441,9 +1441,17 @@ export function stdCheckGaps(all: Standard[]): string[] {
 /** TIEP items: every sales product listed in any standard. */
 export const allProducts = (all: Standard[]) => [...new Set(stdList(all).flatMap((x) => x.yields.map((y) => y.product)))];
 
-/** The TIEP item a system item stands for under a standard (its per-standard alternative, else its TIEP item). */
-export const skuTarget = (x: SkuItem | undefined, st: Standard | null) =>
-  !x || !x.tiep ? "" : (st && x.alt?.[st.id]) || x.tiep;
+/** alt value meaning "no item used under this standard": the line is left out of the consumption for that standard. */
+export const SKU_NONE = "__none";
+
+/** The item a system item is claimed as under a standard: the "Item used under …" chosen for that standard, else its
+ *  TIEP item (the default for standards with no choice). "" = not claimed under that standard. */
+export const skuTarget = (x: SkuItem | undefined, st: Standard | null) => {
+  if (!x) return "";
+  const a = st ? x.alt?.[st.id] : undefined;
+  if (a === SKU_NONE) return "";
+  return a || x.tiep || "";
+};
 
 /** Yield of a system item under a standard, or null when the standard does not list its TIEP item. */
 export function skuYield(x: SkuItem | undefined, st: Standard | null): number | null {
@@ -1461,7 +1469,8 @@ export function skuIsConfirmed(x: SkuItem, all: SkuItem[]): boolean {
 }
 
 /** A system item that has no TIEP item but was never marked as having none. */
-export const skuUnmapped = (x: SkuItem) => !x.tiep && x.status !== "none";
+export const skuUnmapped = (x: SkuItem) =>
+  !x.tiep && !Object.values(x.alt ?? {}).some((v) => v && v !== SKU_NONE) && x.status !== "none";
 
 /** Ratio "1 : n kg fish" of a material used `perKg` per kg of fish. */
 export function fRatio(perKg: number): string {

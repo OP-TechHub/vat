@@ -175,8 +175,8 @@ type Match = { product: string; hs: string; yield: number } | { excluded: true }
 export function matchProduct(desc: string, code: string, st: Standard, skus: SkuItem[], productMap: Record<string, string>): Match {
   const sk = skuFind(skus, code, desc);
   if (sk) {
-    if (!sk.tiep) return { excluded: true };
-    const t = skuTarget(sk, st);
+    const t = skuTarget(sk, st);   // the item used under this standard
+    if (!t) return { excluded: true };
     return st.yields.find((y) => normP(y.product) === normP(t)) ?? { missing: t };
   }
   const target = productMap[normP(desc)] ?? desc;

@@ -30,6 +30,7 @@ export default function ExportConsumptionView({ id }: { id: string }) {
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
   const [mudOpen, setMudOpen] = useState(false);
+  const [showRm, setShowRm] = useState(false);   // table 1: every raw material of the standard, per line
   const [loadedFor, setLoadedFor] = useState<string | null>(null);
 
   // Start from what is saved on the invoice (again after a save, once the register has reloaded).
@@ -171,6 +172,10 @@ export default function ExportConsumptionView({ id }: { id: string }) {
   const pkTicks = M.pkLines.filter((p) => !p.lid).map((p) => p.key);
   const allOn = (keys: string[]) => keys.every((k) => !excl.has(k));
   const totRm = calc.lines.reduce((a, l) => a + (l.status === "OK" ? l.raw * fcr : 0), 0);
+  // a raw material for one line: whole fish × its rate (per box: the line's boxes); the lines add up to table 2
+  const rmOfLine = (r: (typeof M.rm)[number], l: (typeof calc.lines)[number]) =>
+    l.status !== "OK" ? 0 : r.basis === "boxes" ? l.boxes : (l.raw * r.per1000) / 1000;
+  const rmCols = showRm ? M.rm : [];
 
   const ratio = (per1000: number, uom: string) => {
     const r = per1000 / 1000;
@@ -235,7 +240,15 @@ export default function ExportConsumptionView({ id }: { id: string }) {
 
       {/* 1. Export items */}
       <div className="panel">
-        <h3 className="text-[14px] font-semibold m-0">1. Export items (as per invoice)</h3>
+        <div className="bar">
+          <h3 className="text-[14px] font-semibold m-0">1. Export items (as per invoice)</h3>
+          <span className="flex-1" />
+          {M.rm.length > 0 && (
+            <button className="btn py-0.5" type="button" aria-expanded={showRm} onClick={() => setShowRm((v) => !v)} title="Every raw material of the standard for each line, with totals (as table 2)">
+              {showRm ? "▾ Hide full raw material list" : `▸ Show full raw material list (${M.rm.length})`}
+            </button>
+          )}
+        </div>
         <div className="scroll">
           <table className="tbl">
             <thead>
@@ -249,6 +262,11 @@ export default function ExportConsumptionView({ id }: { id: string }) {
                 <th className="num">Quantity in whole (kg)</th>
                 <th className="num">Conversion ratio (feed kg per kg fish)</th>
                 <th className="num">Raw materials utilized (kg)</th>
+                {rmCols.map((r) => (
+                  <th key={r.key} className={"num bg-accent-soft/40" + (r.on ? "" : " text-muted")} title={r.on ? undefined : "Not ticked for the MUD (table 2)"}>
+                    {r.label} ({r.uom})
+                  </th>
+                ))}
                 <th>Packing heading</th>
                 <th>Check</th>
               </tr>
@@ -291,6 +309,11 @@ export default function ExportConsumptionView({ id }: { id: string }) {
                     <td className="num">{l.raw ? fx(l.raw, 2) : ""}</td>
                     <td className="num">{l.status === "OK" ? fx(fcr, 2) : ""}</td>
                     <td className="num">{l.status === "OK" ? fx(l.raw * fcr, 2) : ""}</td>
+                    {rmCols.map((r) => (
+                      <td key={r.key} className={"num bg-accent-soft/40" + (r.on ? "" : " text-muted")}>
+                        {l.status === "OK" ? fq(rmOfLine(r, l)) : ""}
+                      </td>
+                    ))}
                     <td className="whitespace-normal min-w-[240px]">
                       {!fish ? (
                         ""
@@ -342,6 +365,11 @@ export default function ExportConsumptionView({ id }: { id: string }) {
                 <td className="num">{fx(M.whole, 2)}</td>
                 <td></td>
                 <td className="num">{fx(totRm, 2)}</td>
+                {rmCols.map((r) => (
+                  <td key={r.key} className={"num bg-accent-soft/40" + (r.on ? "" : " text-muted")}>
+                    {fq(r.exact)}
+                  </td>
+                ))}
                 <td colSpan={2}></td>
               </tr>
             </tbody>

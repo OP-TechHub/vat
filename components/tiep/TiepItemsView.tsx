@@ -12,7 +12,7 @@ import {
   pkHeadingOf,
   pkHeadings,
   r4,
-  skuIsConfirmed,
+  SKU_NONE,
   skuTarget,
   skuUnmapped,
   skuYield,
@@ -53,8 +53,8 @@ export default function TiepItemsView({ tab }: { tab: "sys" | "tiep" }) {
   /** Item nos. (or ids) of confirmed items opened for editing with Edit. */
   const [unlocked, setUnlocked] = useState<Set<string>>(new Set());
 
-  const isConf = (x: SkuItem) => skuIsConfirmed(x, skus);
-  const confKey = (x: SkuItem) => (x.code ? "c:" + normP(x.code) : "i:" + x.id);
+  const isConf = (x: SkuItem) => !!x.confirmed;   // confirmation is per line (system item row)
+  const confKey = (x: SkuItem) => "i:" + x.id;
   /** A confirmed item's dropdowns stay locked until Edit is pressed. */
   const locked = (x: SkuItem) => isConf(x) && !unlocked.has(confKey(x));
   const cnt = { confident: 0, review: 0, none: 0, unmapped: 0 };
@@ -63,7 +63,7 @@ export default function TiepItemsView({ tab }: { tab: "sys" | "tiep" }) {
     else cnt[x.status]++;
   }
   const missing = skus.filter((x) => x.tiep && sts.some((s) => skuYield(x, s) == null)).length;
-  const tieps = [...new Set(skus.map((x) => x.tiep).filter(Boolean) as string[])].sort();
+  const tieps = [...new Set(skus.flatMap((x) => sts.map((s) => skuTarget(x, s))).filter(Boolean))].sort();
 
   /** Export invoices of the last 12 months per system item: invoices and kg sold. */
   const recent = useMemo(() => {
@@ -86,6 +86,31 @@ export default function TiepItemsView({ tab }: { tab: "sys" | "tiep" }) {
   }, [invoices]);
   const recentOf = (x: SkuItem) => recent.get(normP(x.item));
 
+  /** Export kg per system item in each of the last three financial years (April to March, the current one last), from the
+   *  export register (export invoices, voided ones left out). */
+  const fys = useMemo(() => {
+    const d = new Date(), y = d.getMonth() >= 3 ? d.getFullYear() : d.getFullYear() - 1;   // start year of the current F/Y
+    return [y - 2, y - 1, y].map((a) => ({ a, label: `${String(a).slice(2)}/${String(a + 1).slice(2)}`, from: `${a}-04-01`, to: `${a + 1}-03-31` }));
+  }, []);
+  const fyKg = useMemo(() => {
+    const m = new Map<string, number[]>();
+    for (const t of invoices) {
+      const dt = t.inv.invoice_date;
+      if (t.inv.type !== "Export" || t.inv.void_ref || !dt) continue;
+      const i = fys.findIndex((f) => dt >= f.from && dt <= f.to);
+      if (i < 0) continue;
+      for (const l of t.calc.lines) {
+        if (!l.sysItem) continue;
+        const k = normP(l.sysItem);
+        const e = m.get(k) ?? fys.map(() => 0);
+        e[i] += Number(l.qty) || 0;
+        m.set(k, e);
+      }
+    }
+    return m;
+  }, [invoices, fys]);
+  const fyOf = (x: SkuItem) => fyKg.get(normP(x.item));
+
   const rows = useMemo(() => {
     const s = normP(q);
     return skus
@@ -99,13 +124,13 @@ export default function TiepItemsView({ tab }: { tab: "sys" | "tiep" }) {
                 : st === "unmapped"
                   ? skuUnmapped(x)
                   : !skuUnmapped(x) && x.status === st)) &&
-          (!tp || (tp === "__none" ? !x.tiep : x.tiep === tp)) &&
+          (!tp || (tp === "__none" ? !sts.some((s) => skuTarget(x, s)) : sts.some((s) => normP(skuTarget(x, s)) === normP(tp)))) &&
           (!recentOnly || !!recentOf(x)) &&
           (!s || normP(`${x.code ?? ""} ${x.item} ${x.tiep ?? ""}`).includes(s)),
       )
       .sort((a, b) => a.item.localeCompare(b.item));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [skus, q, st, tp, recentOnly, recent]);
+  }, [skus, q, st, tp, recentOnly, recent, sts]);
 
   const stamp = () => ({ updated_at: new Date().toISOString(), updated_by: user.id });
 
@@ -119,30 +144,24 @@ export default function TiepItemsView({ tab }: { tab: "sys" | "tiep" }) {
     await reload();
   }
 
-  /** Save a mapping change. Any change clears the confirmation of the item no. (every description under it). */
+  /** Save a mapping change. Any change clears the confirmation of that line. */
   function change(x: SkuItem, patch: Record<string, unknown>, label: string) {
     if (locked(x)) return;
     const was = isConf(x);
-    const same = x.code ? skus.filter((y) => y.id !== x.id && y.code && normP(y.code) === normP(x.code) && y.confirmed) : [];
     void run(label + (was ? " Confirmation cleared: confirm it again." : ""), () => [
       supabase.from("tiep_skumap").update({ ...patch, confirmed: false, ...stamp() }).eq("id", x.id),
-      ...same.map((y) => supabase.from("tiep_skumap").update({ confirmed: false, ...stamp() }).eq("id", y.id)),
     ]);
   }
 
-  /** Map one item to a TIEP item. */
-  function mapOne(x: SkuItem, val: string) {
-    const tiep = val === "__none" ? null : val || null;
-    if (tiep === x.tiep) return;
-    change(x, { tiep, status: tiep ? "confident" : "none" }, `${x.item} → ${tiep ?? "no TIEP item"}.`);
-  }
-
-  /** The item used under one standard: the TIEP item itself, or another product of that standard. */
+  /** The item used under one standard (a product of that standard, or SKU_NONE = not claimed under it). This is what the
+   *  export calculations use; it is stored for the standard itself. An item with no TIEP item yet takes the first item
+   *  chosen as its TIEP item (the default for standards with no choice, and what the other TIEP screens read). */
   function setUsed(x: SkuItem, s: Standard, v: string) {
-    const alt = { ...(x.alt ?? {}) };
-    if (!v || (x.tiep && normP(v) === normP(x.tiep))) delete alt[s.id];
-    else alt[s.id] = v;
-    change(x, { alt }, `${x.item}: under ${stdShort(s)} uses ${v || x.tiep}.`);
+    if (!v) return;
+    const alt = { ...(x.alt ?? {}), [s.id]: v };
+    const patch: Record<string, unknown> = { alt };
+    if (!x.tiep && v !== SKU_NONE) Object.assign(patch, { tiep: v, status: "confident" });
+    change(x, patch, `${x.item}: under ${stdShort(s)} ${v === SKU_NONE ? "not claimed (no item used)" : "uses " + v}.`);
   }
 
   /** The Annexure P01 packing heading under one standard ("" = none). */
@@ -154,9 +173,9 @@ export default function TiepItemsView({ tab }: { tab: "sys" | "tiep" }) {
     change(x, { pack }, `${x.item}: packing heading under ${stdShort(s)} ${h ? h.label : "cleared"}.`);
   }
 
-  /** Confirmation is per item no.: every description under it changes together. Confirming locks the row again. */
+  /** Confirmation is per line: only the row confirmed changes. Confirming locks the row again. */
   function confirm(x: SkuItem, on: boolean) {
-    const docs = x.code ? skus.filter((y) => y.code && normP(y.code) === normP(x.code)) : [x];
+    const docs = [x];
     setUnlocked((u) => {
       const n = new Set(u);
       n.delete(confKey(x));
@@ -182,7 +201,7 @@ export default function TiepItemsView({ tab }: { tab: "sys" | "tiep" }) {
   function bulk(kind: "map" | "ok") {
     const picked = [...sel].map((id) => skus.find((x) => x.id === id)).filter(Boolean) as SkuItem[];
     if (!picked.length) return;
-    if (kind === "map" && !bulkTo) return flash("Choose the TIEP item to map to.", true);
+    if (kind === "map" && !bulkTo) return flash("Choose the item used.", true);
     const tiep = bulkTo === "__none" ? null : bulkTo;
     const open = picked.filter((x) => !locked(x));
     const skipped = picked.length - open.length;
@@ -192,7 +211,8 @@ export default function TiepItemsView({ tab }: { tab: "sys" | "tiep" }) {
         .map((x) =>
           supabase
             .from("tiep_skumap")
-            .update(kind === "map" ? { tiep, status: tiep ? "confident" : "none", confirmed: false, ...stamp() } : { status: "confident", ...stamp() })
+            // the same item used under every standard: per-standard choices are cleared so all standards follow it
+            .update(kind === "map" ? { tiep, alt: {}, status: tiep ? "confident" : "none", confirmed: false, ...stamp() } : { status: "confident", ...stamp() })
             .eq("id", x.id),
         ),
     ).then(() => setSel(new Set()));
@@ -321,9 +341,7 @@ export default function TiepItemsView({ tab }: { tab: "sys" | "tiep" }) {
   function csv() {
     const out: (string | number)[][] = [
       [
-        "Recent Exports",
-        "No. of Invoices",
-        "Quantity (Kg)",
+        ...fys.map((f) => `Export kg F/Y ${f.label}`),
         "Item No",
         "System item (invoice description)",
         "TIEP item",
@@ -335,11 +353,9 @@ export default function TiepItemsView({ tab }: { tab: "sys" | "tiep" }) {
       ],
     ];
     for (const x of [...skus].sort((a, b) => a.item.localeCompare(b.item))) {
-      const rc = recentOf(x);
+      const fk = fyOf(x);
       out.push([
-        rc ? "Yes" : "",
-        rc ? rc.inv.size : "",
-        rc ? Math.round(rc.kg * 100) / 100 : "",
+        ...fys.map((_, i) => (fk && fk[i] ? Math.round(fk[i] * 100) / 100 : "")),
         x.code ?? "",
         x.item,
         x.tiep ?? "",
@@ -361,23 +377,17 @@ export default function TiepItemsView({ tab }: { tab: "sys" | "tiep" }) {
   }
 
   const allSel = rows.length > 0 && rows.every((x) => sel.has(x.id));
-  const tiepSelect = (value: string, first: string, onChange: (v: string) => void, disabled = false) => (
-    <select className="control max-w-[220px]" value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
-      <option value="">{first}</option>
-      {prods.map((p) => (
-        <option key={p}>{p}</option>
-      ))}
-    </select>
-  );
-
   /** "Item used under" dropdown: the products of that standard (section 1). */
   const usedCell = (x: SkuItem, s: Standard, lock: boolean) => {
     const t = skuTarget(x, s);
-    const listed = s.yields.some((y) => normP(y.product) === normP(t));
-    if (!w || !x.tiep) return t ? <span className={listed ? "" : "text-bad"}>{t}</span> : <span className="text-muted">—</span>;
+    const none = x.alt?.[s.id] === SKU_NONE;
+    const listed = !t || s.yields.some((y) => normP(y.product) === normP(t));
+    if (!w) return t ? <span className={listed ? "" : "text-bad"}>{t}</span> : <span className="text-muted">{none ? "None" : "—"}</span>;
     return (
-      <select className={"control max-w-[220px]" + (listed ? "" : " border-bad text-bad")} value={t} disabled={lock || busy} onChange={(e) => setUsed(x, s, e.target.value)}>
-        {!listed && <option value={t}>{t} (not in {stdShort(s)})</option>}
+      <select className={"control max-w-[220px]" + (listed ? "" : " border-bad text-bad")} value={none ? SKU_NONE : t} disabled={lock || busy} onChange={(e) => setUsed(x, s, e.target.value)}>
+        {!t && !none && <option value="">— choose —</option>}
+        <option value={SKU_NONE}>— none (not claimed) —</option>
+        {t && !listed && <option value={t}>{t} (not in {stdShort(s)})</option>}
         {s.yields.map((y, i) => (
           <option key={y.product} value={y.product}>
             {i + 1}. {y.product}
@@ -413,7 +423,7 @@ export default function TiepItemsView({ tab }: { tab: "sys" | "tiep" }) {
     );
     return (
       <>
-        <select className="control max-w-[300px]" value={cur?.no ?? key} title={cur?.label} disabled={lock || busy || !x.tiep} onChange={(e) => setPack(x, s, e.target.value)}>
+        <select className="control max-w-[300px]" value={cur?.no ?? key} title={cur?.label} disabled={lock || busy || !t} onChange={(e) => setPack(x, s, e.target.value)}>
           <option value="">— none (local packing) —</option>
           {key && !cur && <option value={key}>{key} (not in P01)</option>}
           {mine.length > 0 && <optgroup label={`For ${t}`}>{mine.map(opt)}</optgroup>}
@@ -424,7 +434,7 @@ export default function TiepItemsView({ tab }: { tab: "sys" | "tiep" }) {
     );
   };
 
-  const cols = 11 + sts.length * 4 + (w ? 1 : 0);
+  const cols = 10 + sts.length * 4 + (w ? 1 : 0);
 
   return (
     <div className="panel">
@@ -436,12 +446,12 @@ export default function TiepItemsView({ tab }: { tab: "sys" | "tiep" }) {
         </p>
       ) : (
         <p className="note m-0">
-          System items are the items on invoices and sales lists (Business Central item no. and description). Each one is
-          mapped to a TIEP item, and under each conversion standard to the item used (section 1 of the standard, which
-          gives the yield) and the Annexure P01 packing heading it is exported under. MUDs claim packing from
+          System items are the items on invoices and sales lists (Business Central item no. and description). Under each
+          conversion standard each one is mapped to the item used (section 1 of the standard, which gives the yield) and
+          the Annexure P01 packing heading it is exported under; the export calculations take these. MUDs claim packing from
           this heading (pieces per kg of its conversion × kg sold) unless another is chosen on an invoice’s Export
-          consumption page; with no heading, no packing is claimed. System items with no TIEP item
-          (by-products, charges, non-fish) are left out of the consumption. Once an item is confirmed its dropdowns are
+          consumption page; with no heading, no packing is claimed. Items with no item used under a standard
+          (“none”: by-products, charges, non-fish) are left out of the consumption under it. Once an item is confirmed its dropdowns are
           locked; press <b>Edit</b> on the row to change it, which asks for a new confirmation.
         </p>
       )}
@@ -459,7 +469,7 @@ export default function TiepItemsView({ tab }: { tab: "sys" | "tiep" }) {
                 { k: "To review", v: fx0(cnt.review), tone: cnt.review ? "w" : "" },
                 { k: "No TIEP item", v: fx0(cnt.none) },
                 { k: "Not mapped yet", v: fx0(cnt.unmapped), tone: cnt.unmapped ? "w" : "" },
-                { k: "Item nos. confirmed", v: fx0(new Set(skus.filter(isConf).map((x) => x.code || x.id)).size) },
+                { k: "Lines confirmed", v: fx0(skus.filter(isConf).length) },
               ]
         }
       />
@@ -486,13 +496,13 @@ export default function TiepItemsView({ tab }: { tab: "sys" | "tiep" }) {
               </select>
             </label>
             <label className="field">
-              TIEP item
+              Item used
               <select className="control" value={tp} onChange={(e) => setTp(e.target.value)}>
                 <option value="">All</option>
                 {tieps.map((t) => (
                   <option key={t}>{t}</option>
                 ))}
-                <option value="__none">No TIEP item</option>
+                <option value="__none">None under any standard</option>
               </select>
             </label>
             <label className="inline-flex gap-1.5 items-center pb-1.5 text-[13px] cursor-pointer">
@@ -519,10 +529,10 @@ export default function TiepItemsView({ tab }: { tab: "sys" | "tiep" }) {
             <div className="bar">
               <b className="pb-1.5">{sel.size} selected</b>
               <label className="field">
-                Map selected to
+                Item used (all standards) for selected
                 <select className="control" value={bulkTo} onChange={(e) => setBulkTo(e.target.value)}>
                   <option value="">Choose…</option>
-                  <option value="__none">No TIEP item (exclude)</option>
+                  <option value="__none">None (not claimed, exclude)</option>
                   {prods.map((p) => (
                     <option key={p}>{p}</option>
                   ))}
@@ -553,12 +563,13 @@ export default function TiepItemsView({ tab }: { tab: "sys" | "tiep" }) {
                       />
                     </th>
                   )}
-                  <th title="On an export invoice in the last 12 months">Recent exports</th>
-                  <th className="num">No. of invoices</th>
-                  <th className="num">Quantity (kg)</th>
+                  {fys.map((f) => (
+                    <th key={f.a} className="num" title={`Export kg sold, 1 Apr ${f.a} to 31 Mar ${f.a + 1} (export register)`}>
+                      Export kg F/Y {f.label}
+                    </th>
+                  ))}
                   <th>Item no.</th>
                   <th>System item (invoice description)</th>
-                  <th>TIEP item</th>
                   <th>Status</th>
                   {sts.map((s) => (
                     <Fragment key={s.id}>
@@ -588,7 +599,7 @@ export default function TiepItemsView({ tab }: { tab: "sys" | "tiep" }) {
                   </tr>
                 ) : (
                   rows.map((x) => {
-                    const rc = recentOf(x);
+                    const fk = fyOf(x);
                     const conf = isConf(x);
                     const lock = locked(x);
                     return (
@@ -610,16 +621,11 @@ export default function TiepItemsView({ tab }: { tab: "sys" | "tiep" }) {
                             />
                           </td>
                         )}
-                        <td>{rc ? <span className="chip chip-part">Yes</span> : ""}</td>
-                        <td className="num">{rc ? rc.inv.size : ""}</td>
-                        <td className="num">{rc ? fx1(rc.kg) : ""}</td>
+                        {fys.map((f, i) => (
+                          <td key={f.a} className="num">{fk && fk[i] ? fx1(fk[i]) : ""}</td>
+                        ))}
                         <td className="font-mono">{x.code ?? ""}</td>
                         <td className="whitespace-normal min-w-[240px]">{x.item}</td>
-                        <td>
-                          {w
-                            ? tiepSelect(x.tiep ?? "", x.status === "none" ? "No TIEP item" : "— not mapped —", (v) => mapOne(x, v || "__none"), busy || lock)
-                            : (x.tiep ?? <span className="text-muted">—</span>)}
-                        </td>
                         <td>{skuUnmapped(x) ? <span className="chip chip-bad">Not mapped</span> : <span className={"chip " + (x.status === "confident" ? "chip-done" : x.status === "review" ? "chip-open" : "")}>{STATUS_LABEL[x.status]}</span>}</td>
                         {sts.map((s) => {
                           const t = skuTarget(x, s);
@@ -628,12 +634,12 @@ export default function TiepItemsView({ tab }: { tab: "sys" | "tiep" }) {
                             <Fragment key={s.id}>
                               <td className="num">{i >= 0 ? i + 1 : ""}</td>
                               <td>{usedCell(x, s, lock)}</td>
-                              <td className="whitespace-normal min-w-[200px]">{x.tiep ? packCell(x, s, lock) : ""}</td>
+                              <td className="whitespace-normal min-w-[200px]">{t ? packCell(x, s, lock) : ""}</td>
                             </Fragment>
                           );
                         })}
                         {sts.map((s) => {
-                          if (!x.tiep) return <td key={s.id}></td>;
+                          if (!skuTarget(x, s)) return <td key={s.id}></td>;
                           const y = skuYield(x, s);
                           return (
                             <td key={s.id} className="num">
@@ -649,7 +655,7 @@ export default function TiepItemsView({ tab }: { tab: "sys" | "tiep" }) {
                               <span className="chip chip-done">Confirmed</span>
                               {w &&
                                 (lock ? (
-                                  <button className="btn py-0" type="button" disabled={busy} onClick={() => setLock(x, true)} title="Unlock the dropdowns of this item no.">
+                                  <button className="btn py-0" type="button" disabled={busy} onClick={() => setLock(x, true)} title="Unlock the dropdowns of this line">
                                     Edit
                                   </button>
                                 ) : (
@@ -662,7 +668,7 @@ export default function TiepItemsView({ tab }: { tab: "sys" | "tiep" }) {
                                 ))}
                             </span>
                           ) : w ? (
-                            <button className="btn py-0" type="button" disabled={busy} onClick={() => confirm(x, true)} title="Lock the mapping of this item no.">
+                            <button className="btn py-0" type="button" disabled={busy} onClick={() => confirm(x, true)} title="Lock the mapping of this line">
                               Confirm
                             </button>
                           ) : (
@@ -687,7 +693,7 @@ export default function TiepItemsView({ tab }: { tab: "sys" | "tiep" }) {
           <p className="note m-0">
             Showing {rows.length} of {skus.length} system items. Recent exports: export invoices dated in the last 12
             months. Pick the item used and the packing heading under each standard from the dropdowns; the item # and
-            yield follow from the item used. Confirm locks the row (every description of the same item no.); Edit unlocks
+            yield follow from the item used. Confirm locks that row only; Edit unlocks
             it, and any change then clears the confirmation until it is confirmed again. Details sets the item no.,
             description, status and notes. Import reads a list of items or the Item Master sheet of the TIEP item master
             workbook (confirmed items are not changed).
@@ -779,7 +785,7 @@ function SkuEditor({ item: x, onClose }: { item: SkuItem | null; onClose: () => 
   const { skus, standards, perm, reload } = useTiep();
   const prods = allProducts(standards);
   // A confirmed item's mapping is changed in the list, after Edit; here only its code, description and notes.
-  const conf = !!x && skuIsConfirmed(x, skus);
+  const conf = !!x && !!x.confirmed;
   const [code, setCode] = useState(x?.code ?? "");
   const [item, setItem] = useState(x?.item ?? "");
   const [tiep, setTiep] = useState(x?.tiep ?? "");
@@ -876,7 +882,7 @@ function SkuEditor({ item: x, onClose }: { item: SkuItem | null; onClose: () => 
       </div>
       <p className="note m-0">
         {conf
-          ? "This item no. is confirmed: its TIEP item, status, item used and packing heading are locked. Press Edit on its row in the list to change them."
+          ? "This line is confirmed: its TIEP item, status, item used and packing heading are locked. Press Edit on its row in the list to change them."
           : "The item used and the packing heading under each standard are chosen in the list."}
       </p>
       <label className="field">
