@@ -42,7 +42,7 @@ import { runHousekeeping } from "@/lib/changeLog";
 import { BUCKET } from "@/lib/documents";
 import { monthsOf, taxYearOf, yearLabel } from "@/lib/format";
 import { pm } from "@/lib/reports";
-import { exportWorkbook } from "@/lib/export";
+import { tiepAllWorkbook, vatAllWorkbook } from "@/lib/exportAll";
 import { downloadWorkbook } from "@/lib/download";
 import type { Company, CustomsEntry, ExportSale, Invoice, Role, ScheduleLine, VatReturn } from "@/lib/types";
 
@@ -320,9 +320,23 @@ export default function AppShell({
     return ys;
   }, [year]);
 
-  function exportExcel() {
-    const { wb, filename } = exportWorkbook(year, data.invoices, data.schedule, data.returns, data.exports, data.importEntries);
-    downloadWorkbook(wb, filename);
+  // "Download VAT data" / "Download TIEP data": every tab of the module in one workbook, loaded afresh.
+  const [downloading, setDownloading] = useState<ModuleKey | null>(null);
+  async function downloadAll(m: "vat" | "tiep") {
+    if (!company || downloading) return;
+    setDownloading(m);
+    setFlashMsg(null);
+    try {
+      const { wb, filename } =
+        m === "vat"
+          ? await vatAllWorkbook(supabase, company.id, company.name, year, (t) => perm(t).view)
+          : await tiepAllWorkbook(supabase, company.id, company.name, perm);
+      downloadWorkbook(wb, filename);
+    } catch (e) {
+      setFlashMsg({ text: `Could not prepare the ${m.toUpperCase()} workbook: ${e instanceof Error ? e.message : String(e)}`, err: true });
+    } finally {
+      setDownloading(null);
+    }
   }
 
   const state: AppState = {
@@ -405,9 +419,26 @@ export default function AppShell({
                 </select>
               </label>
             )}
-            {inVat && (
-              <button className="btn" type="button" onClick={exportExcel} disabled={loading || !company}>
-                Export to Excel
+            {modules.includes("vat") && (
+              <button
+                className="btn"
+                type="button"
+                onClick={() => void downloadAll("vat")}
+                disabled={loading || !company || downloading != null}
+                title={`Every VAT tab in one Excel workbook: the ${yearLabel(year)} tabs, plus Return filing, IRD status and Schedule submissions for all periods`}
+              >
+                {downloading === "vat" ? "Preparing…" : `Download VAT data ${yearLabel(year)}`}
+              </button>
+            )}
+            {modules.includes("tiep") && (
+              <button
+                className="btn"
+                type="button"
+                onClick={() => void downloadAll("tiep")}
+                disabled={loading || !company || downloading != null}
+                title="Every TIEP tab in one Excel workbook"
+              >
+                {downloading === "tiep" ? "Preparing…" : "Download TIEP data"}
               </button>
             )}
             <form action="/auth/signout" method="post" className="flex flex-col gap-1 items-end">
