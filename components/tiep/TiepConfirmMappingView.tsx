@@ -7,7 +7,7 @@ import {
   allProducts,
   fdate,
   normP,
-  skuIsConfirmed,
+  skuGroupConfirmed,
   skuTarget,
   skuYield,
   stdList,
@@ -76,7 +76,7 @@ export default function TiepConfirmMappingView() {
       .map((a) => {
         const docs = skus.filter((y) => normP(y.code ?? "") === normP(a.code));
         const head = docs.find((y) => y.tiep) ?? docs[0] ?? null;
-        return { ...a, docs, head, tiep: head?.tiep ?? "", fish: !!head?.tiep, conf: head ? skuIsConfirmed(head, skus) : false };
+        return { ...a, docs, head, tiep: head?.tiep ?? "", fish: !!head?.tiep, conf: skuGroupConfirmed(docs) };
       })
       .sort((x, y) => y.last.localeCompare(x.last) || y.qty - x.qty);
   }, [invoices, skus]);

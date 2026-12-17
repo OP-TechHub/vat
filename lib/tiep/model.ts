@@ -1461,11 +1461,15 @@ export function skuYield(x: SkuItem | undefined, st: Standard | null): number | 
   return y ? num(y.yield) : null;
 }
 
-/** Confirmation is per item no.: any description of an item no. confirmed confirms them all. */
-export function skuIsConfirmed(x: SkuItem, all: SkuItem[]): boolean {
-  if (!x.code) return x.confirmed;
-  const c = normP(x.code);
-  return all.some((y) => y.code && normP(y.code) === c && y.confirmed);
+/** Whether a system item line is confirmed. */
+export function skuIsConfirmed(x: SkuItem, _all?: SkuItem[]): boolean {
+  // Confirmation is per line (system item row): another description under the same item no. does not count.
+  return !!x.confirmed;
+}
+/** An item no. (all its descriptions with a TIEP item) is confirmed only when every one of those lines is. */
+export function skuGroupConfirmed(docs: SkuItem[]): boolean {
+  const fish = docs.filter((d) => d.tiep);
+  return (fish.length ? fish : docs).length > 0 && (fish.length ? fish : docs).every((d) => !!d.confirmed);
 }
 
 /** A system item that has no TIEP item but was never marked as having none. */

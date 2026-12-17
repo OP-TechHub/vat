@@ -44,6 +44,8 @@ body{margin:0;background:#eef1f2;padding:16px}
 .mudpaper tfoot td{font-weight:700}
 .mudpaper .sig{margin:20px 0 0 34px;line-height:1.6}
 .mudpaper .miss{color:#b42318}
+.mudpaper td.nw{white-space:nowrap}
+.mudpaper table.t2{font-size:12px}.mudpaper table.t2 th,.mudpaper table.t2 td{padding:4px 5px}
 @media print{body{background:#fff;padding:0}.mudpaper{border:none;box-shadow:none;padding:24px 20px;width:auto}@page{size:A4;margin:12mm}}
 `;
 
@@ -73,17 +75,15 @@ export function mudFormHtml(o: MudFormInput): string {
   let tl = 0;
   for (const c of claims) {
     const al = c.alloc.filter((a) => a.key && a.qty > 0);
-    const head = `<td>${esc(c.label)}</td><td class="c">${esc(claimRatio(c, fcr))}</td>`;
-    if (!al.length) {
-      t2 += `<tr>${head}<td class="miss">not chosen</td><td>${esc(c.hs)}</td><td class="r">${fq(c.req)}</td><td class="c">${esc(c.uom)}</td><td class="r miss">–</td></tr>`;
-      continue;
-    }
+    // A material with no import entry chosen is left off the form (the page above the form warns about it).
+    if (!al.length) continue;
+    const head = `<td class="nw">${esc(c.label)}</td><td class="c nw">${esc(claimRatio(c, fcr))}</td>`;
     for (const a of al) {
       const r = lineOf.get(a.key);
       const li = liabOf(a, lineOf);
       tq += a.qty;
       tl += li;
-      t2 += `<tr>${head}<td>${esc(r?.cusdec ?? a.key.split("|")[0])} - ${dotDate(r?.date)}</td><td>${esc(c.hs)}</td><td class="r">${fq(a.qty)}</td><td class="c">${esc(c.uom)}</td><td class="r">${f2(li)}</td></tr>`;
+      t2 += `<tr>${head}<td class="nw">${esc(r?.cusdec ?? a.key.split("|")[0])} - ${dotDate(r?.date)}</td><td>${esc(c.hs)}</td><td class="r">${fq(a.qty)}</td><td class="c">${esc(c.uom)}</td><td class="r">${f2(li)}</td></tr>`;
     }
   }
   const t1 = rows1.length
@@ -106,7 +106,7 @@ export function mudFormHtml(o: MudFormInput): string {
 <span></span><span>Office Code</span><span>${esc(o.office)}</span><span>Quantity</span><span style="text-align:right">${rows1.length ? f2(qs) : ""}</span></div>
 <table><thead><tr><th>Item Description</th><th>Quantity (Kg)</th><th>Yield</th><th>Quantity in whole (Kg)</th><th>Conversion Ratio</th><th>Raw Materials Utilized (Kg)</th></tr></thead><tbody>${t1}</tbody>
 <tfoot><tr><td>Total</td><td class="r">${rows1.length ? f2(qs) : ""}</td><td></td><td class="r">${rows1.length ? f0(ws) : ""}</td><td></td><td class="r">${rows1.length ? f0(rs) : ""}</td></tr></tfoot></table>
-<table><thead><tr><th>Item Description</th><th>Conversion Ratio</th><th>Import CUSDEC No / GRN date</th><th>H S Code</th><th>Quantity Usage (Kg)</th><th>UOM</th><th>Liability for Guarantee (LKR)</th></tr></thead><tbody>${t2}</tbody>
+<table class="t2"><thead><tr><th>Item Description</th><th>Conversion Ratio</th><th>Import CUSDEC No / GRN date</th><th>H S Code</th><th>Quantity Usage (Kg)</th><th>UOM</th><th>Liability for Guarantee (LKR)</th></tr></thead><tbody>${t2}</tbody>
 <tfoot><tr><td></td><td></td><td></td><td class="c">Total</td><td class="r">${fq(tq)}</td><td></td><td class="r">${f2(tl)}</td></tr></tfoot></table>
 <div class="sig"><b>Consignee/Declarant</b><br>Name${C.declarant ? " &nbsp; " + esc(C.declarant) : ""}<br>CHA No${C.cha ? " &nbsp; " + esc(C.cha) : ""}<br>Signature</div>
 </div></body></html>`;

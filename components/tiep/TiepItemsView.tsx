@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useMemo, useState, type ChangeEvent } from "react";
+import { Fragment, useMemo, useState, type ChangeEvent, type ReactNode } from "react";
 import * as XLSX from "xlsx";
 import { useApp } from "../AppShell";
 import { useTiep } from "./TiepProvider";
@@ -111,9 +111,71 @@ export default function TiepItemsView({ tab }: { tab: "sys" | "tiep" }) {
   }, [invoices, fys]);
   const fyOf = (x: SkuItem) => fyKg.get(normP(x.item));
 
+  /** Column sort of the system items table: key of the column and direction. Default: description A–Z. */
+  const [sort, setSort] = useState<{ k: string; asc: boolean }>({ k: "item", asc: true });
+  const NUMERIC = /^(fy|no|yield):/;
+  const toggleSort = (k: string) =>
+    setSort((p) => (p.k === k ? { k, asc: !p.asc } : { k, asc: !NUMERIC.test(k) }));   // figures start largest first
+  /** The value a row is sorted by for a column key ("" = blank, sorted last). */
+  const sortVal = (k: string): ((x: SkuItem) => string | number) => {
+    const [kind, id] = k.split(":");
+    const s = id ? sts.find((z) => String(z.id) === id) : undefined;
+    switch (kind) {
+      case "fy":
+        return (x) => fyKg.get(normP(x.item))?.[Number(id)] || "";
+      case "code":
+        return (x) => x.code ?? "";
+      case "item":
+        return (x) => x.item;
+      case "status":
+        return (x) => (skuUnmapped(x) ? "Not mapped" : STATUS_LABEL[x.status]);
+      case "no":
+        return (x) => {
+          const t = s && skuTarget(x, s);
+          const i = t ? s.yields.findIndex((y) => normP(y.product) === normP(t)) : -1;
+          return i >= 0 ? i + 1 : "";
+        };
+      case "used":
+        return (x) => (s && skuTarget(x, s)) || "";
+      case "pack":
+        return (x) => {
+          if (!s || !skuTarget(x, s)) return "";
+          const key = x.pack?.[s.id] ?? "";
+          return pkHeadingOf(s, key)?.label ?? key;
+        };
+      case "yield":
+        return (x) => {
+          const y = s && skuTarget(x, s) ? skuYield(x, s) : null;
+          return y == null ? "" : y;
+        };
+      case "conf":
+        return (x) => (skuUnmapped(x) ? "" : x.confirmed ? "1 Confirmed" : "2 Not confirmed");
+      case "notes":
+        return (x) => x.notes ?? "";
+      default:
+        return (x) => x.item;
+    }
+  };
+  /** A sortable column heading. */
+  const th = (k: string, children: ReactNode, className?: string, title?: string) => {
+    const on = sort.k === k;
+    return (
+      <th
+        key={k}
+        className={(className ? className + " " : "") + "cursor-pointer select-none hover:text-ink"}
+        title={(title ? title + ". " : "") + "Click to sort"}
+        aria-sort={on ? (sort.asc ? "ascending" : "descending") : "none"}
+        onClick={() => toggleSort(k)}
+      >
+        {children}
+        <span className={"ml-1 text-[10px] " + (on ? "" : "opacity-30")}>{on ? (sort.asc ? "▲" : "▼") : "↕"}</span>
+      </th>
+    );
+  };
+
   const rows = useMemo(() => {
     const s = normP(q);
-    return skus
+    const out = skus
       .filter(
         (x) =>
           (!st ||
@@ -127,10 +189,18 @@ export default function TiepItemsView({ tab }: { tab: "sys" | "tiep" }) {
           (!tp || (tp === "__none" ? !sts.some((s) => skuTarget(x, s)) : sts.some((s) => normP(skuTarget(x, s)) === normP(tp)))) &&
           (!recentOnly || !!recentOf(x)) &&
           (!s || normP(`${x.code ?? ""} ${x.item} ${x.tiep ?? ""}`).includes(s)),
-      )
-      .sort((a, b) => a.item.localeCompare(b.item));
+      );
+    const val = sortVal(sort.k);
+    const dir = sort.asc ? 1 : -1;
+    return out.sort((a, b) => {
+      const va = val(a), vb = val(b);
+      const ea = va === "" || va == null, eb = vb === "" || vb == null;
+      if (ea || eb) return ea && eb ? a.item.localeCompare(b.item) : ea ? 1 : -1;   // blanks always last
+      const c = typeof va === "number" && typeof vb === "number" ? va - vb : String(va).localeCompare(String(vb), undefined, { numeric: true, sensitivity: "base" });
+      return c ? c * dir : a.item.localeCompare(b.item);
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [skus, q, st, tp, recentOnly, recent, sts]);
+  }, [skus, q, st, tp, recentOnly, recent, sts, sort, fyKg]);
 
   const stamp = () => ({ updated_at: new Date().toISOString(), updated_by: user.id });
 
@@ -563,30 +633,22 @@ export default function TiepItemsView({ tab }: { tab: "sys" | "tiep" }) {
                       />
                     </th>
                   )}
-                  {fys.map((f) => (
-                    <th key={f.a} className="num" title={`Export kg sold, 1 Apr ${f.a} to 31 Mar ${f.a + 1} (export register)`}>
-                      Export kg F/Y {f.label}
-                    </th>
-                  ))}
-                  <th>Item no.</th>
-                  <th>System item (invoice description)</th>
-                  <th>Status</th>
+                  {fys.map((f, i) =>
+                    th(`fy:${i}`, `Export kg F/Y ${f.label}`, "num", `Export kg sold, 1 Apr ${f.a} to 31 Mar ${f.a + 1} (export register)`),
+                  )}
+                  {th("code", "Item no.")}
+                  {th("item", "System item (invoice description)")}
+                  {th("status", "Status")}
                   {sts.map((s) => (
                     <Fragment key={s.id}>
-                      <th className="num" title={`Number of the item used in section 1 of ${stdShort(s)}`}>
-                        {stdShort(s)} item #
-                      </th>
-                      <th>Item used under {stdShort(s)}</th>
-                      <th>Packing heading {stdShort(s)}</th>
+                      {th(`no:${s.id}`, `${stdShort(s)} item #`, "num", `Number of the item used in section 1 of ${stdShort(s)}`)}
+                      {th(`used:${s.id}`, `Item used under ${stdShort(s)}`)}
+                      {th(`pack:${s.id}`, `Packing heading ${stdShort(s)}`)}
                     </Fragment>
                   ))}
-                  {sts.map((s) => (
-                    <th key={s.id} className="num">
-                      Yield % {stdShort(s)}
-                    </th>
-                  ))}
-                  <th>Confirmed</th>
-                  <th>Notes</th>
+                  {sts.map((s) => th(`yield:${s.id}`, `Yield % ${stdShort(s)}`, "num"))}
+                  {th("conf", "Confirmed")}
+                  {th("notes", "Notes")}
                   {w && <th></th>}
                 </tr>
               </thead>
@@ -663,6 +725,9 @@ export default function TiepItemsView({ tab }: { tab: "sys" | "tiep" }) {
                                     <span className="text-[11px] text-warn">editing</span>
                                     <button className="btn py-0" type="button" onClick={() => setLock(x, false)} title="Lock again without changes">
                                       Done
+                                    </button>
+                                    <button className="btn py-0" type="button" disabled={busy} onClick={() => confirm(x, false)} title="Clear the confirmation of this line only">
+                                      Unconfirm
                                     </button>
                                   </>
                                 ))}
