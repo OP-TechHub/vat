@@ -89,7 +89,13 @@ export default function PeriodDialog({
   const ackFile = returnDocs.find((d) => d.kind === "acknowledgement") ?? null;
   const filed = [returnFile, ackFile].filter((d): d is ReturnDocument => !!d);
   const count = docs.length + filed.length;
-  const fail = (what: string, e: unknown) => flash(`Could not ${what}: ${e instanceof Error ? e.message : String(e)}`, true);
+  const fail = (what: string, e: unknown) => {
+    const msg = e instanceof Error ? e.message : String(e);
+    const hint = /mime type|exceeded the maximum allowed size/i.test(msg)
+      ? ". Run supabase/migrations/0040_bucket_file_types.sql in the Supabase SQL Editor to allow Excel, Word, CSV and text files up to 32 MB."
+      : "";
+    flash(`Could not ${what}: ${msg}${hint}`, true);
+  };
 
   async function tick(item: ItemKey, on: boolean) {
     if (!company) return;

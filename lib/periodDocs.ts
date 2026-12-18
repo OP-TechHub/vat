@@ -49,6 +49,24 @@ export const extOf = (name: string) => (/\.([a-z0-9]+)$/i.exec(name)?.[1] ?? "")
 /** PDFs and images open in a new tab; other files download. */
 export const opensInTab = (name: string) => ["pdf", "png", "jpg", "jpeg", "webp"].includes(extOf(name));
 
+/** The content type stored with a file, from its extension (browsers differ, e.g. .csv as text/csv or
+ *  application/vnd.ms-excel, or none at all); every one is allowed by the bucket (migration 0040). */
+const MIME: Record<string, string> = {
+  pdf: "application/pdf",
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  webp: "image/webp",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  xlsm: "application/vnd.ms-excel.sheet.macroEnabled.12",
+  xls: "application/vnd.ms-excel",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  doc: "application/msword",
+  csv: "text/csv",
+  txt: "text/plain",
+};
+export const mimeOf = (file: File) => MIME[extOf(file.name)] ?? "application/octet-stream";
+
 /** Why a file cannot be attached, or null when it can. */
 export function fileProblem(file: File): string | null {
   if (!EXT.includes(extOf(file.name))) return "Attach a PDF, image, Excel, Word, CSV or text file.";
@@ -79,7 +97,7 @@ export async function uploadPeriodDocument(
   const problem = fileProblem(file);
   if (problem) throw new Error(problem);
   const path = `${companyId}/${period}/period/${kind ?? "other"}/${storedName(file)}`;
-  const up = await sb.storage.from(BUCKET).upload(path, file, { contentType: file.type || undefined });
+  const up = await sb.storage.from(BUCKET).upload(path, file, { contentType: mimeOf(file) });
   if (up.error) throw new Error(up.error.message);
   const { data, error } = await sb
     .from("period_documents")
@@ -90,7 +108,7 @@ export async function uploadPeriodDocument(
       item,
       file_name: file.name,
       storage_path: path,
-      mime_type: file.type || null,
+      mime_type: mimeOf(file),
       size_bytes: file.size,
     })
     .select("*")
