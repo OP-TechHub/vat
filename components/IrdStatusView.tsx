@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import { useApp } from "./AppShell";
-import { DocActions, DocHeading } from "./DocActions";
+import { DocActions, IconLegend, docIcons } from "./DocActions";
 import CellInput from "./CellInput";
 import { Modal } from "./tiep/ui";
 import { ClearFilters, FilterRow, useColumnFilters, type ColumnSpec } from "./ColumnFilters";
@@ -37,7 +37,7 @@ const FIRST_PERIOD = "2020-01";
 const BUILTIN = Object.keys(IRD_STATUS_LABEL) as IrdBuiltinStatus[];
 /** "" all, "data" with return data, "unset" no status, otherwise a status key. */
 type Filter = string;
-type Order = "updated" | "period" | "schedules";
+type Order = "updated" | "period";
 
 interface PeriodRow {
   month: string; // YYYY-MM
@@ -46,6 +46,7 @@ interface PeriodRow {
   refund: number | null; // cage 15
   netRefund: number | null; // refund due less credits and tax payable, i.e. -(cage 18)
   inputLessPaid: number | null; // 5 + 6 - 8 - 8A + Q
+  disallowedLocal: number | null; // cage 8
   status: IrdStatusValue | null;
   voucherDate: string | null;
   voucherValue: number | null;
@@ -60,22 +61,100 @@ interface PeriodRow {
 /** Number -> "1,234,567.89" for the value box; "" for null. */
 const fmtIn = (n: number | null | undefined) => (n == null ? "" : Number(n).toLocaleString("en-LK", { maximumFractionDigits: 2 }));
 
-/** Filter boxes under the column headings, in column order. */
-const IRD_COLUMNS: ColumnSpec[] = [
-  { key: "period_code", label: "Period code" },
-  { key: "taxable_period", label: "Taxable period" },
-  { key: "deferred", label: "Deferred import VAT", num: true, className: "num" },
-  { key: "refund", label: "Refund due", num: true, className: "num" },
-  { key: "net_refund", label: "Net refund", num: true, className: "num" },
-  { key: "input_less_paid", label: "Input tax less tax paid", num: true, className: "num" },
-  { key: "status", label: "Status" },
-  { key: "schedules", label: "Schedules", none: true },
-  { key: "voucher_date", label: "Date of credit voucher" },
-  { key: "voucher_value", label: "Value of credit voucher", num: true, className: "num" },
-  { key: "voucher", label: "Credit voucher (yes / no / file name)" },
-  { key: "remarks", label: "Remarks" },
-  { key: "updated", label: "Last updated" },
+type ColKey =
+  | "period_code"
+  | "taxable_period"
+  | "deferred"
+  | "refund"
+  | "net_refund"
+  | "input_less_paid"
+  | "disallowed_local"
+  | "status"
+  | "schedules"
+  | "voucher_date"
+  | "voucher_value"
+  | "voucher"
+  | "remarks"
+  | "updated";
+
+/** Columns in their default order: heading, name in the Columns panel, and the filter box under the heading. */
+const COLS: { key: ColKey; head: string; name: string; num?: boolean; filter: string | null }[] = [
+  { key: "period_code", head: "Period code", name: "Period code", filter: "Period code" },
+  { key: "taxable_period", head: "Taxable period", name: "Taxable period", filter: "Taxable period" },
+  { key: "deferred", head: "Deferred import VAT (4)", name: "Deferred import VAT (4)", num: true, filter: "Deferred import VAT" },
+  { key: "refund", head: "Refund due (15)", name: "Refund due (15)", num: true, filter: "Refund due" },
+  { key: "net_refund", head: "Net refund (18)", name: "Net refund (18)", num: true, filter: "Net refund" },
+  { key: "input_less_paid", head: "Input tax less tax paid (5+6−8−8A+Q)", name: "Input tax less tax paid", num: true, filter: "Input tax less tax paid" },
+  { key: "disallowed_local", head: "Disallowed local input (8)", name: "Disallowed local input (8)", num: true, filter: "Disallowed local input" },
+  { key: "status", head: "Status", name: "Status", filter: "Status" },
+  { key: "schedules", head: "Schedules", name: "Schedules", filter: null },
+  { key: "voucher_date", head: "Date of credit voucher", name: "Date of credit voucher", filter: "Date of credit voucher" },
+  { key: "voucher_value", head: "Value of credit voucher", name: "Value of credit voucher", num: true, filter: "Value of credit voucher" },
+  { key: "voucher", head: "Credit voucher", name: "Credit voucher", filter: "Credit voucher (yes / no / file name)" },
+  { key: "remarks", head: "Remarks", name: "Remarks", filter: "Remarks" },
+  { key: "updated", head: "Last updated", name: "Last updated", filter: "Last updated" },
 ];
+/** Always first and kept in view while the table scrolls sideways. */
+const PINNED: ColKey[] = ["period_code", "taxable_period"];
+const PIN_CLASS: Partial<Record<ColKey, string>> = { period_code: "pin pin0", taxable_period: "pin pin1" };
+
+const colClass = (c: (typeof COLS)[number]) => [c.num ? "num" : "", PIN_CLASS[c.key] ?? ""].join(" ").trim();
+const filterSpec = (c: (typeof COLS)[number]): ColumnSpec => ({
+  key: c.key,
+  label: c.filter ?? c.name,
+  num: c.num,
+  none: c.filter == null,
+  className: colClass(c),
+});
+/** Filter boxes of every column (the row shown follows the user's layout). */
+const IRD_COLUMNS: ColumnSpec[] = COLS.map(filterSpec);
+
+/** A user's table layout: column order, hidden columns and the sort, kept in this browser. */
+interface Layout {
+  order: ColKey[];
+  hidden: ColKey[];
+  sort: { key: ColKey; dir: 1 | -1 } | null;
+}
+const DEFAULT_LAYOUT: Layout = { order: COLS.map((c) => c.key), hidden: [], sort: null };
+
+/** A saved layout made whole: unknown columns dropped, columns added since put back at their default place. */
+function normLayout(v: unknown): Layout {
+  const l = (v ?? {}) as Partial<Layout>;
+  const known = new Set(COLS.map((c) => c.key));
+  const order = (Array.isArray(l.order) ? l.order : []).filter((k): k is ColKey => known.has(k as ColKey));
+  for (const [i, c] of COLS.entries()) if (!order.includes(c.key)) order.splice(Math.min(i, order.length), 0, c.key);
+  const hidden = (Array.isArray(l.hidden) ? l.hidden : []).filter((k): k is ColKey => known.has(k as ColKey) && !PINNED.includes(k as ColKey));
+  const sort = l.sort && known.has(l.sort.key) && (l.sort.dir === 1 || l.sort.dir === -1) ? l.sort : null;
+  return { order: [...PINNED, ...order.filter((k) => !PINNED.includes(k))], hidden, sort };
+}
+
+/** The layout saved for this user in this browser, and a setter that saves it. */
+function useLayout(userId: string) {
+  const key = `vat.irdStatus.layout.${userId}`;
+  const [layout, setState] = useState<Layout>(DEFAULT_LAYOUT);
+  useEffect(() => {
+    try {
+      const s = localStorage.getItem(key);
+      if (s) setState(normLayout(JSON.parse(s)));
+    } catch {
+      /* storage unavailable or unreadable: default layout */
+    }
+  }, [key]);
+  const setLayout = useCallback(
+    (f: (l: Layout) => Layout) =>
+      setState((l) => {
+        const next = normLayout(f(l));
+        try {
+          localStorage.setItem(key, JSON.stringify(next));
+        } catch {
+          /* ignore */
+        }
+        return next;
+      }),
+    [key],
+  );
+  return [layout, setLayout] as const;
+}
 
 /** A remark on a taxable period (ird_status_comments, migration 0028). */
 interface PeriodComment {
@@ -196,7 +275,7 @@ export default function IrdStatusView() {
     const latest = [today, ...data.returns.map((r) => monthKey(r.return_month))].sort().pop()!;
     const by: Record<string, PeriodRow> = {};
     for (const k of monthsBetween(FIRST_PERIOD, latest))
-      by[k] = { month: k, hasData: false, deferred: null, refund: null, netRefund: null, inputLessPaid: null, status: null, voucherDate: null, voucherValue: null, voucher: null, remarks: null, updatedAt: null, done: {} };
+      by[k] = { month: k, hasData: false, deferred: null, refund: null, netRefund: null, inputLessPaid: null, disallowedLocal: null, status: null, voucherDate: null, voucherValue: null, voucher: null, remarks: null, updatedAt: null, done: {} };
     for (const r of data.returns) {
       const row = by[monthKey(r.return_month)];
       if (!row) continue;
@@ -206,6 +285,7 @@ export default function IrdStatusView() {
       row.netRefund = -(+(r.net_refund_payable ?? 0) || 0);
       const n = (v: number | null | undefined) => +(v ?? 0) || 0;
       row.inputLessPaid = n(r.imports_upfront) + n(r.local_tax) - n(r.disallowed) - n(r.disallowed_suspended) + n(r.monthly_payments);
+      row.disallowedLocal = n(r.disallowed);
     }
     for (const s of data.statuses) {
       const row = by[monthKey(s.return_month)];
@@ -238,6 +318,70 @@ export default function IrdStatusView() {
 
   const periodKeys = useMemo(() => rows.map((r) => r.month).reverse(), [rows]);
   const cf = useColumnFilters(IRD_COLUMNS);
+
+  // The user's layout: pinned columns first, then the others in their order, hidden ones left out.
+  const [layout, setLayout] = useLayout(user.id);
+  const [customizing, setCustomizing] = useState(false);
+  const visible = useMemo(() => layout.order.filter((k) => !layout.hidden.includes(k)).map((k) => COLS.find((c) => c.key === k)!), [layout]);
+  const filterState = useMemo(() => ({ ...cf, columns: visible.map(filterSpec) }), [cf, visible]);
+
+  /** The value a column sorts by: numbers for amounts and counts, text otherwise; null for a blank cell. */
+  const sortValue = useCallback(
+    (r: PeriodRow, key: ColKey): string | number | null => {
+      switch (key) {
+        case "period_code":
+        case "taxable_period":
+          return r.month;
+        case "deferred":
+          return r.hasData ? r.deferred : null;
+        case "refund":
+          return r.hasData ? r.refund : null;
+        case "net_refund":
+          return r.hasData ? r.netRefund : null;
+        case "input_less_paid":
+          return r.hasData ? r.inputLessPaid : null;
+        case "disallowed_local":
+          return r.hasData ? r.disallowedLocal : null;
+        case "status":
+          return r.status ? statusLabel(r.status) : null;
+        case "schedules": {
+          const s = extras.subs.get(periodCode(r.month));
+          return s ? schedulesSubmitted(s) : null;
+        }
+        case "voucher_date":
+          return r.voucherDate;
+        case "voucher_value":
+          return r.voucherValue;
+        case "voucher":
+          return r.voucher?.filename ?? null;
+        case "remarks":
+          return r.remarks?.trim() || null;
+        case "updated":
+          return r.updatedAt;
+      }
+    },
+    [statusLabel, extras],
+  );
+
+  /** Heading click: ascending, then descending, then back to the Order choice. */
+  const toggleSort = (key: ColKey) =>
+    setLayout((l) => ({
+      ...l,
+      sort: l.sort?.key !== key ? { key, dir: 1 } : l.sort.dir === 1 ? { key, dir: -1 } : null,
+    }));
+  const moveCol = (key: ColKey, by: -1 | 1) =>
+    setLayout((l) => {
+      const free = l.order.filter((k) => !PINNED.includes(k));
+      const i = free.indexOf(key);
+      const j = i + by;
+      if (i < 0 || j < 0 || j >= free.length) return l;
+      [free[i], free[j]] = [free[j], free[i]];
+      return { ...l, order: [...PINNED, ...free] };
+    });
+  const showCol = (key: ColKey, on: boolean) => {
+    if (!on) cf.setFilter(key, ""); // a hidden column's filter would still apply unseen
+    setLayout((l) => ({ ...l, hidden: on ? l.hidden.filter((k) => k !== key) : [...l.hidden, key] }));
+  };
   const shown = useMemo(() => {
     const lo = from && to && from > to ? to : from;
     const hi = from && to && from > to ? from : to;
@@ -247,17 +391,20 @@ export default function IrdStatusView() {
     if (filter === "data") r = r.filter((x) => x.hasData);
     else if (filter === "unset") r = r.filter((x) => x.hasData && !x.status);
     else if (filter) r = r.filter((x) => x.status === filter);
-    // Last updated first: periods changed most recently on top, then the rest newest period first.
-    if (order === "updated")
-      r = [...r].sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? "") || b.month.localeCompare(a.month));
-    // Most schedules submitted first (periods not on Schedule submissions last), then newest period first.
-    else if (order === "schedules") {
-      const n = (m: string) => {
-        const s = extras.subs.get(periodCode(m));
-        return s ? schedulesSubmitted(s) : -1;
-      };
-      r = [...r].sort((a, b) => n(b.month) - n(a.month) || b.month.localeCompare(a.month));
+    // A column sort (heading clicked) wins; blanks always last, then newest period first.
+    if (layout.sort) {
+      const { key, dir } = layout.sort;
+      r = [...r].sort((a, b) => {
+        const x = sortValue(a, key);
+        const y = sortValue(b, key);
+        if (x == null || y == null) return x == null && y == null ? b.month.localeCompare(a.month) : x == null ? 1 : -1;
+        const c = typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y));
+        return c * dir || b.month.localeCompare(a.month);
+      });
     }
+    // Last updated first: periods changed most recently on top, then the rest newest period first.
+    else if (order === "updated")
+      r = [...r].sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? "") || b.month.localeCompare(a.month));
     return cf.apply(r, (x) => ({
       period_code: periodCode(x.month),
       taxable_period: mLabel(x.month),
@@ -265,6 +412,7 @@ export default function IrdStatusView() {
       refund: x.hasData ? x.refund : null,
       net_refund: x.hasData ? x.netRefund : null,
       input_less_paid: x.hasData ? x.inputLessPaid : null,
+      disallowed_local: x.hasData ? x.disallowedLocal : null,
       status: statusLabel(x.status),
       voucher_date: x.voucherDate,
       voucher_value: x.voucherValue,
@@ -272,7 +420,7 @@ export default function IrdStatusView() {
       remarks: x.remarks,
       updated: dayLabel(x.updatedAt),
     }));
-  }, [rows, filter, order, from, to, cf.apply, statusLabel, extras]);
+  }, [rows, filter, order, from, to, cf.apply, statusLabel, layout.sort, sortValue]);
 
   /** Tooltip and screen-reader label of a period's page icon. */
   const scheduleTip = (m: string) => {
@@ -381,6 +529,203 @@ export default function IrdStatusView() {
       <span className="text-muted">—</span>
     );
 
+  /** One cell of a period row. */
+  const cell = (c: (typeof COLS)[number], r: PeriodRow, isBusy: boolean) => {
+    const received = r.status === "received";
+    const k = c.key;
+    const cls = colClass(c);
+    const money = (v: number | null, highlightNegative = false) => (
+      <td key={k} className={cls + (highlightNegative && v != null && v < 0 ? " diffx" : "")}>
+        {r.hasData ? fmt(v) : ""}
+      </td>
+    );
+    switch (k) {
+      case "period_code":
+        return (
+          <td key={k} className={cls + " font-mono"}>
+            {periodCode(r.month)}
+          </td>
+        );
+      case "taxable_period":
+        return (
+          <td key={k} className={cls}>
+            {mLabel(r.month)}
+          </td>
+        );
+      case "deferred":
+        return (
+          <td key={k} className={cls + (r.hasData ? "" : " text-muted")}>
+            {r.hasData ? fmt(r.deferred) : "no return data"}
+          </td>
+        );
+      case "refund":
+        return money(r.refund);
+      case "net_refund":
+        return money(r.netRefund, true);
+      case "input_less_paid":
+        return money(r.inputLessPaid, true);
+      case "disallowed_local":
+        return money(r.disallowedLocal);
+      case "status":
+        return (
+          <td key={k}>
+            {p.edit ? (
+              <select
+                className="control"
+                value={r.status ?? ""}
+                disabled={isBusy}
+                aria-label={`Status for ${mLabel(r.month)}`}
+                onChange={(e) => void save(r, { status: e.target.value || null })}
+              >
+                <option value="">Not set</option>
+                {statuses.map((s) => (
+                  <option key={s.key} value={s.key}>
+                    {s.label}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <StatusPill s={r.status} />
+            )}
+          </td>
+        );
+      case "schedules":
+        return (
+          <td key={k} className="text-center">
+            <button
+              type="button"
+              className={"bg-transparent border-0 p-0.5 cursor-pointer text-accent align-middle " + (extras.subs.has(periodCode(r.month)) ? "" : "opacity-40")}
+              title={scheduleTip(r.month)}
+              aria-label={scheduleTip(r.month)}
+              onClick={() => setPeriodOpen(r.month)}
+            >
+              <PageIcon />
+            </button>
+          </td>
+        );
+      case "voucher_date":
+        return (
+          <td key={k}>
+            {p.edit && received ? (
+              <input
+                className="control"
+                type="date"
+                value={r.voucherDate ?? ""}
+                disabled={isBusy}
+                aria-label={`Credit voucher date for ${mLabel(r.month)}`}
+                onChange={(e) => void save(r, { voucher_date: e.target.value || null })}
+              />
+            ) : (
+              <span className={r.voucherDate ? "" : "text-muted"}>{r.voucherDate ?? "—"}</span>
+            )}
+          </td>
+        );
+      case "voucher_value":
+        return (
+          <td key={k} className={cls}>
+            {p.edit && received ? (
+              <ValueInput
+                key={r.month + ":" + (r.voucherValue ?? "")}
+                value={fmtIn(r.voucherValue)}
+                disabled={isBusy}
+                label={`Credit voucher value for ${mLabel(r.month)}`}
+                onCommit={(v) => setValue(r, v)}
+              />
+            ) : (
+              fmt(r.voucherValue)
+            )}
+          </td>
+        );
+      case "voucher":
+        return (
+          <td key={k}>
+            <DocActions
+              doc={r.voucher}
+              perm={received ? p : { ...p, upload: false }}
+              busy={isBusy}
+              yes="Attached"
+              no={received ? "Not attached" : "—"}
+              pillClass={received ? "pill-warn" : "pill-info"}
+              onOpen={(d) => void open(d)}
+              onPick={() => pick(r.month)}
+              onRemove={() => void remove(r)}
+            />
+          </td>
+        );
+      case "remarks": {
+        const n = commentsOf.get(r.month)?.length ?? 0;
+        return (
+          <td key={k} className="wrapc text-xs min-w-[200px]">
+            {!noComments ? (
+              <div className="flex items-start gap-2">
+                <span className="flex-1">{r.remarks ?? <span className="text-muted">—</span>}</span>
+                {(p.edit || n > 0) && (
+                  <button
+                    type="button"
+                    className="btn py-0 px-1.5 text-[12px] whitespace-nowrap"
+                    onClick={() => setThread(r.month)}
+                    title={`Comments for ${mLabel(r.month)}`}
+                    aria-label={`Comments for ${mLabel(r.month)}: ${n}`}
+                  >
+                    <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true" className="inline -mt-0.5">
+                      <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+                    </svg>
+                    {n > 0 ? ` ${n}` : " +"}
+                  </button>
+                )}
+              </div>
+            ) : p.edit ? (
+              <CellInput
+                key={r.month + ":" + (r.remarks ?? "")}
+                value={r.remarks ?? ""}
+                kind="text"
+                className="w-[240px]"
+                disabled={isBusy}
+                label={`Remarks for ${mLabel(r.month)}`}
+                onCommit={(v) => {
+                  const next = v.trim() || null;
+                  if (next !== r.remarks) void save(r, { remarks: next });
+                }}
+              />
+            ) : (
+              r.remarks
+            )}
+          </td>
+        );
+      }
+      case "updated":
+        return (
+          <td key={k} className="whitespace-nowrap text-muted">
+            {dayLabel(r.updatedAt)}
+          </td>
+        );
+    }
+  };
+
+  /** The totals row's cell of a column: amounts summed over the periods shown. */
+  const totalOf = (k: ColKey) => {
+    switch (k) {
+      case "period_code":
+        return "Total";
+      case "taxable_period":
+        return `${withData.length} with data`;
+      case "deferred":
+        return fmt(sum(withData, (r) => r.deferred ?? 0));
+      case "refund":
+        return fmt(sum(withData, (r) => r.refund ?? 0));
+      case "net_refund":
+        return fmt(sum(withData, (r) => r.netRefund ?? 0));
+      case "input_less_paid":
+        return fmt(sum(withData, (r) => r.inputLessPaid ?? 0));
+      case "disallowed_local":
+        return fmt(sum(withData, (r) => r.disallowedLocal ?? 0));
+      case "voucher_value":
+        return fmt(sum(shown, (r) => r.voucherValue ?? 0));
+      default:
+        return null;
+    }
+  };
+
   return (
     <>
       {thread && company && (
@@ -462,12 +807,26 @@ export default function IrdStatusView() {
         </label>
         <label className="field">
           Order
-          <select className="control" value={order} onChange={(e) => setOrder(e.target.value as Order)}>
+          <select
+            className="control"
+            value={layout.sort ? "column" : order}
+            onChange={(e) => {
+              setLayout((l) => ({ ...l, sort: null }));
+              if (e.target.value !== "column") setOrder(e.target.value as Order);
+            }}
+          >
             <option value="updated">Last updated first</option>
             <option value="period">Newest period first</option>
-            <option value="schedules">Most schedules submitted first</option>
+            {layout.sort && (
+              <option value="column">
+                By {COLS.find((c) => c.key === layout.sort!.key)!.name} ({layout.sort.dir === 1 ? "ascending" : "descending"})
+              </option>
+            )}
           </select>
         </label>
+        <button className="btn" type="button" aria-expanded={customizing} onClick={() => setCustomizing((v) => !v)}>
+          {customizing ? "Close columns" : "Columns"}
+        </button>
         {(from || to) && (
           <button
             className="btn"
@@ -495,6 +854,66 @@ export default function IrdStatusView() {
       </div>
 
       {error && <div className="msg msg-err">{error}</div>}
+      {customizing && (
+        <div className="panel">
+          <h2 className="text-[15px] font-semibold m-0">Columns</h2>
+          <div className="note">
+            Tick the columns to show and move them up or down to change their order. Period code and Taxable period stay
+            first and in view while the table scrolls sideways. Click a column heading to sort by it (again for descending,
+            a third time to go back to the Order choice). Your layout and sort are saved for you in this browser.
+          </div>
+          <ul className="m-0 p-0 list-none flex flex-col gap-1 max-w-[460px]">
+            {layout.order.map((k) => {
+              const c = COLS.find((x) => x.key === k)!;
+              const pinned = PINNED.includes(k);
+              const free = layout.order.filter((x) => !PINNED.includes(x));
+              const i = free.indexOf(k);
+              return (
+                <li key={k} className="flex items-center gap-2 text-[13px]">
+                  <label className="flex items-center gap-2 flex-1">
+                    <input
+                      type="checkbox"
+                      checked={pinned || !layout.hidden.includes(k)}
+                      disabled={pinned}
+                      onChange={(e) => showCol(k, e.target.checked)}
+                    />
+                    {c.name}
+                    {pinned && <span className="text-muted">(pinned)</span>}
+                  </label>
+                  {!pinned && (
+                    <>
+                      <button className="btn py-0 px-1.5" type="button" aria-label={`Move ${c.name} up`} disabled={i <= 0} onClick={() => moveCol(k, -1)}>
+                        ↑
+                      </button>
+                      <button
+                        className="btn py-0 px-1.5"
+                        type="button"
+                        aria-label={`Move ${c.name} down`}
+                        disabled={i >= free.length - 1}
+                        onClick={() => moveCol(k, 1)}
+                      >
+                        ↓
+                      </button>
+                    </>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+          <div className="bar">
+            <button
+              className="btn"
+              type="button"
+              onClick={() => {
+                for (const k of layout.hidden) cf.setFilter(k, "");
+                setLayout(() => DEFAULT_LAYOUT);
+              }}
+            >
+              Reset to default
+            </button>
+          </div>
+        </div>
+      )}
       {manage && isAdmin && company && data && (
         <StatusOptions
           options={data.options}
@@ -507,41 +926,42 @@ export default function IrdStatusView() {
         <table className="tbl">
           <thead>
             <tr>
-              <th>Period code</th>
-              <th>Taxable period</th>
-              <th className="num">Deferred import VAT (4)</th>
-              <th className="num">Refund due (15)</th>
-              <th className="num">Net refund (18)</th>
-              <th className="num">Input tax less tax paid (5+6−8−8A+Q)</th>
-              <th>Status</th>
-              <th aria-sort={order === "schedules" ? "descending" : undefined}>
-                <button
-                  type="button"
-                  className="bg-transparent border-0 p-0 font-[inherit] text-inherit cursor-pointer underline decoration-dotted"
-                  title="Sort by the number of schedules submitted"
-                  onClick={() => setOrder(order === "schedules" ? "updated" : "schedules")}
-                >
-                  Schedules{order === "schedules" ? " ▼" : ""}
-                </button>
-              </th>
-              <th>Date of credit voucher</th>
-              <th className="num">Value of credit voucher</th>
-              <DocHeading title="Credit voucher" perm={p} />
-              <th>Remarks</th>
-              <th>Last updated</th>
+              {visible.map((c) => {
+                const sorted = layout.sort?.key === c.key ? layout.sort.dir : 0;
+                return (
+                  <th
+                    key={c.key}
+                    className={colClass(c)}
+                    aria-sort={sorted === 1 ? "ascending" : sorted === -1 ? "descending" : undefined}
+                  >
+                    <button
+                      type="button"
+                      className="sort-head"
+                      title={`Sort by ${c.name}`}
+                      onClick={() => toggleSort(c.key)}
+                    >
+                      {c.head}
+                      <span aria-hidden="true" className={sorted ? "" : "opacity-30"}>
+                        {sorted === 1 ? " ▲" : sorted === -1 ? " ▼" : " ↕"}
+                      </span>
+                    </button>
+                    {c.key === "voucher" && <IconLegend icons={docIcons(p)} />}
+                  </th>
+                );
+              })}
             </tr>
-            <FilterRow state={cf} />
+            <FilterRow state={filterState} />
           </thead>
           <tbody>
             {!data ? (
               <tr>
-                <td colSpan={13} className="note">
+                <td colSpan={visible.length} className="note">
                   Loading records…
                 </td>
               </tr>
             ) : !shown.length ? (
               <tr>
-                <td colSpan={13} className="note">
+                <td colSpan={visible.length} className="note">
                   {cf.active ? "No periods match the column filters." : "No periods match."}
                 </td>
               </tr>
@@ -549,140 +969,20 @@ export default function IrdStatusView() {
               <>
                 {shown.map((r) => {
                   const isBusy = busy === r.month;
-                  const received = r.status === "received";
                   return (
                     <tr key={r.month} className={isBusy ? "opacity-60" : undefined}>
-                      <td className="font-mono">{periodCode(r.month)}</td>
-                      <td>{mLabel(r.month)}</td>
-                      <td className={"num" + (r.hasData ? "" : " text-muted")}>{r.hasData ? fmt(r.deferred) : "no return data"}</td>
-                      <td className="num">{r.hasData ? fmt(r.refund) : ""}</td>
-                      <td className={"num" + (r.netRefund != null && r.netRefund < 0 ? " diffx" : "")}>{r.hasData ? fmt(r.netRefund) : ""}</td>
-                      <td className={"num" + (r.inputLessPaid != null && r.inputLessPaid < 0 ? " diffx" : "")}>
-                        {r.hasData ? fmt(r.inputLessPaid) : ""}
-                      </td>
-                      <td>
-                        {p.edit ? (
-                          <select
-                            className="control"
-                            value={r.status ?? ""}
-                            disabled={isBusy}
-                            aria-label={`Status for ${mLabel(r.month)}`}
-                            onChange={(e) => void save(r, { status: e.target.value || null })}
-                          >
-                            <option value="">Not set</option>
-                            {statuses.map((s) => (
-                              <option key={s.key} value={s.key}>
-                                {s.label}
-                              </option>
-                            ))}
-                          </select>
-                        ) : (
-                          <StatusPill s={r.status} />
-                        )}
-                      </td>
-                      <td className="text-center">
-                        <button
-                          type="button"
-                          className={
-                            "bg-transparent border-0 p-0.5 cursor-pointer text-accent align-middle " +
-                            (extras.subs.has(periodCode(r.month)) ? "" : "opacity-40")
-                          }
-                          title={scheduleTip(r.month)}
-                          aria-label={scheduleTip(r.month)}
-                          onClick={() => setPeriodOpen(r.month)}
-                        >
-                          <PageIcon />
-                        </button>
-                      </td>
-                      <td>
-                        {p.edit && received ? (
-                          <input
-                            className="control"
-                            type="date"
-                            value={r.voucherDate ?? ""}
-                            disabled={isBusy}
-                            aria-label={`Credit voucher date for ${mLabel(r.month)}`}
-                            onChange={(e) => void save(r, { voucher_date: e.target.value || null })}
-                          />
-                        ) : (
-                          <span className={r.voucherDate ? "" : "text-muted"}>{r.voucherDate ?? "—"}</span>
-                        )}
-                      </td>
-                      <td className="num">
-                        {p.edit && received ? (
-                          <ValueInput
-                            key={r.month + ":" + (r.voucherValue ?? "")}
-                            value={fmtIn(r.voucherValue)}
-                            disabled={isBusy}
-                            label={`Credit voucher value for ${mLabel(r.month)}`}
-                            onCommit={(v) => setValue(r, v)}
-                          />
-                        ) : (
-                          fmt(r.voucherValue)
-                        )}
-                      </td>
-                      <td>
-                        <DocActions
-                          doc={r.voucher}
-                          perm={received ? p : { ...p, upload: false }}
-                          busy={isBusy}
-                          yes="Attached"
-                          no={received ? "Not attached" : "—"}
-                          pillClass={received ? "pill-warn" : "pill-info"}
-                          onOpen={(d) => void open(d)}
-                          onPick={() => pick(r.month)}
-                          onRemove={() => void remove(r)}
-                        />
-                      </td>
-                      <td className="wrapc text-xs min-w-[200px]">
-                        {!noComments ? (
-                          <div className="flex items-start gap-2">
-                            <span className="flex-1">{r.remarks ?? <span className="text-muted">—</span>}</span>
-                            {(p.edit || (commentsOf.get(r.month)?.length ?? 0) > 0) && (
-                              <button
-                                type="button"
-                                className="btn py-0 px-1.5 text-[12px] whitespace-nowrap"
-                                onClick={() => setThread(r.month)}
-                                title={`Comments for ${mLabel(r.month)}`}
-                                aria-label={`Comments for ${mLabel(r.month)}: ${commentsOf.get(r.month)?.length ?? 0}`}
-                              >
-                                <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true" className="inline -mt-0.5">
-                                  <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-                                </svg>
-                                {(commentsOf.get(r.month)?.length ?? 0) > 0 ? ` ${commentsOf.get(r.month)!.length}` : " +"}
-                              </button>
-                            )}
-                          </div>
-                        ) : p.edit ? (
-                          <CellInput
-                            key={r.month + ":" + (r.remarks ?? "")}
-                            value={r.remarks ?? ""}
-                            kind="text"
-                            className="w-[240px]"
-                            disabled={isBusy}
-                            label={`Remarks for ${mLabel(r.month)}`}
-                            onCommit={(v) => {
-                              const next = v.trim() || null;
-                              if (next !== r.remarks) void save(r, { remarks: next });
-                            }}
-                          />
-                        ) : (
-                          r.remarks
-                        )}
-                      </td>
-                      <td className="whitespace-nowrap text-muted">{dayLabel(r.updatedAt)}</td>
+                      {visible.map((c) => (
+                        cell(c, r, isBusy)
+                      ))}
                     </tr>
                   );
                 })}
                 <tr className="total">
-                  <td colSpan={2}>Total ({withData.length} periods with return data)</td>
-                  <td className="num">{fmt(sum(withData, (r) => r.deferred ?? 0))}</td>
-                  <td className="num">{fmt(sum(withData, (r) => r.refund ?? 0))}</td>
-                  <td className="num">{fmt(sum(withData, (r) => r.netRefund ?? 0))}</td>
-                  <td className="num">{fmt(sum(withData, (r) => r.inputLessPaid ?? 0))}</td>
-                  <td colSpan={3}></td>
-                  <td className="num">{fmt(sum(shown, (r) => r.voucherValue ?? 0))}</td>
-                  <td colSpan={3}></td>
+                  {visible.map((c) => (
+                    <td key={c.key} className={colClass(c)}>
+                      {totalOf(c.key)}
+                    </td>
+                  ))}
                 </tr>
               </>
             )}
@@ -700,6 +1000,9 @@ export default function IrdStatusView() {
         (who wrote each one and when) and adds a new one. Edit permission adds comments; delete permission removes them. Rows are listed last updated first (a change to the
         status, voucher, remarks or voucher file), then newest period first; switch Order to list them by period only.
         The page icon shows the period’s schedule submissions and its attached documents.
+        Disallowed local input is cage 8 of the return (disallowable input tax on imports, other purchases and adjustment).
+        Click a column heading to sort by it; Columns hides, shows and reorders columns. Period code and Taxable period stay
+        pinned on the left. Your layout is saved for you in this browser.
       </div>
     </>
   );

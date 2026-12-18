@@ -249,6 +249,31 @@ body {
   .tbl td input {
     @apply px-1 py-0.5 text-xs;
   }
+  /* Pinned columns: stay in view while the table scrolls sideways (first two columns of the IRD status table). */
+  .tbl th.pin,
+  .tbl td.pin {
+    @apply sticky bg-surface z-[2];
+  }
+  .tbl thead th.pin {
+    @apply z-[3];
+  }
+  .tbl tr.filters th.pin {
+    @apply sticky;
+  }
+  .tbl .pin0 {
+    @apply left-0 w-[96px] min-w-[96px] max-w-[96px];
+  }
+  .tbl .pin1 {
+    @apply left-[96px];
+    box-shadow: inset -1px 0 0 var(--line), 4px 0 6px -4px rgba(5, 15, 20, 0.18);
+  }
+  /* Sortable column heading: the whole heading is the button. */
+  .sort-head {
+    @apply bg-transparent border-0 p-0 m-0 cursor-pointer text-inherit uppercase tracking-[inherit] font-[inherit] text-left whitespace-nowrap hover:text-ink;
+  }
+  th.num .sort-head {
+    @apply text-right;
+  }
   /* Filter boxes under the column headings: scroll with the table, one box per column. */
   .tbl tr.filters th {
     @apply static py-1 normal-case tracking-normal;

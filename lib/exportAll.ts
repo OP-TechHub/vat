@@ -183,6 +183,7 @@ function irdSheet(wb: XLSX.WorkBook, d: IrdStatusData) {
       r ? n(r.gross_refund) : null,
       r ? -n(r.net_refund_payable) : null,
       r ? n(r.imports_upfront) + n(r.local_tax) - n(r.disallowed) - n(r.disallowed_suspended) + n(r.monthly_payments) : null,
+      r ? n(r.disallowed) : null,
       label(s?.status ?? null),
       s?.voucher_date,
       s?.voucher_value,
@@ -192,11 +193,11 @@ function irdSheet(wb: XLSX.WorkBook, d: IrdStatusData) {
     ];
   });
   const sumCol = (i: number) => rows.reduce((a, r) => a + (typeof r[i] === "number" ? (r[i] as number) : 0), 0);
-  rows.push(["", "Total", sumCol(2), sumCol(3), sumCol(4), sumCol(5), "", "", sumCol(8), "", "", ""]);
+  rows.push(["", "Total", sumCol(2), sumCol(3), sumCol(4), sumCol(5), sumCol(6), "", "", sumCol(9), "", "", ""]);
   addSheet(
     wb,
     "IRD Status",
-    ["Period code", "Taxable period", "Deferred import VAT", "Refund due", "Net refund", "Input tax less tax paid", "Status", "Date of credit voucher",
+    ["Period code", "Taxable period", "Deferred import VAT", "Refund due", "Net refund", "Input tax less tax paid", "Disallowed local input (8)", "Status", "Date of credit voucher",
       "Value of credit voucher", "Credit voucher file", "Remarks", "Last updated"],
     rows,
   );
