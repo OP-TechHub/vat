@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import { useApp } from "./AppShell";
+import ReturnViewer from "./ReturnViewer";
 import CellInput, { EditSwitch, parseCellNumber } from "./CellInput";
 import { ClearFilters, FilterRow, useColumnFilters, type ColumnSpec } from "./ColumnFilters";
 import { fmt, periodCode } from "@/lib/format";
@@ -119,9 +120,23 @@ export default function SubmissionsView() {
     void load();
   }, [load]);
 
+  // The VAT return viewer of a period (period code), opened from an Available pill.
+  const [viewing, setViewing] = useState<string | null>(null);
+  // ?period=2322 (from the IRD status pop-up's "Open in Schedule submissions") shows that period only.
+  const [focus, setFocus] = useState<string | null>(null);
+  useEffect(() => {
+    const code = new URLSearchParams(window.location.search).get("period");
+    if (code) setFocus(code);
+  }, []);
+  const clearFocus = () => {
+    setFocus(null);
+    window.history.replaceState(null, "", window.location.pathname);
+  };
+
   const sorted = useMemo(() => [...(rows ?? [])].sort((a, b) => comparePeriods(a.period_code, b.period_code)), [rows]);
   const shown = useMemo(() => {
     let r = sorted;
+    if (focus) r = r.filter((x) => x.period_code === focus);
     if (show === "selected") r = r.filter((x) => x.selected);
     else if (show === "no_return") r = r.filter((x) => !/^available$/i.test((x.return_availability ?? "").trim()));
     else if (show === "cusdecs") r = r.filter((x) => ["Partial", "No CusDecs"].includes(cusdecsAvailability(x)));
@@ -146,7 +161,7 @@ export default function SubmissionsView() {
       cusdecs_in_register: x.cusdecs_in_register,
       remarks: x.remarks,
     }));
-  }, [sorted, show, cf.apply]);
+  }, [sorted, show, cf.apply, focus]);
   const t = useMemo(() => submissionTotals(shown), [shown]);
 
   async function save(row: ScheduleSubmission, patch: Partial<Editable>) {
@@ -349,7 +364,21 @@ export default function SubmissionsView() {
         <td className="num">{schedulesSubmitted(r)} of 6</td>
         <td>{choice("svat06")}</td>
         <td>{choice("rmi")}</td>
-        <td>{choice("return_availability")}</td>
+        <td>
+          {!editing && /^available$/i.test((r.return_availability ?? "").trim()) ? (
+            <button
+              type="button"
+              className="pill pill-good border-0 cursor-pointer"
+              title={`View the ${periodLabel(r.period_code)} return`}
+              aria-label={`View the ${periodLabel(r.period_code)} return`}
+              onClick={() => setViewing(r.period_code)}
+            >
+              {r.return_availability}
+            </button>
+          ) : (
+            choice("return_availability")
+          )}
+        </td>
         <td>
           <Status v={avail} />
         </td>
@@ -453,6 +482,11 @@ export default function SubmissionsView() {
           </select>
         </label>
         <ClearFilters state={cf} />
+        {focus && (
+          <button className="btn" type="button" onClick={clearFocus}>
+            Showing {periodLabel(focus)} ({focus}) only · Show all
+          </button>
+        )}
         <button className="btn" type="button" onClick={download} disabled={!shown.length}>
           Download Excel
         </button>
@@ -547,9 +581,17 @@ export default function SubmissionsView() {
         (Sch 2 when it carries an amount). Cusdecs availability compares the Sch 6 export CusDecs with those found in the
         CusDec register: Full, Partial, No CusDecs, or No Sch 6 Exports when the period has none. SVAT 06 is counted out of
         the periods where it applies. The totals row follows the filters. Use Remarks for follow-ups such as “investigate
-        the ledger”.
+        the ledger”. Click Available to view or download that period’s return.
         {p.edit && " With edit permission, “Edit uploaded data” lets every column be changed in place, and new months be added."}
       </div>
+      {viewing && (
+        <ReturnViewer
+          code={viewing}
+          // Figures are held by month: a quarterly code (M = 0) has none.
+          month={viewing.endsWith("0") ? "" : periodStart(viewing)}
+          onClose={() => setViewing(null)}
+        />
+      )}
     </>
   );
 }

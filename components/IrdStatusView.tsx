@@ -7,16 +7,37 @@ import CellInput from "./CellInput";
 import { Modal } from "./tiep/ui";
 import { ClearFilters, FilterRow, useColumnFilters, type ColumnSpec } from "./ColumnFilters";
 import { fmt, mLabel, monthKey, monthsBetween, periodCode, sum } from "@/lib/format";
-import { loadIrdStatus, type IrdStatusData } from "@/lib/data";
+import { fetchAll, loadIrdStatus, loadSubmissions, type IrdStatusData } from "@/lib/data";
 import { DOC_ACCEPT, documentUrl, isMissingTable, removeDocument, uploadDocument } from "@/lib/documents";
 import { IRD_STATUS_LABEL, type IrdBuiltinStatus, type IrdStatus, type IrdStatusOption, type IrdStatusValue, type ReturnDocument } from "@/lib/types";
+import { loadPeriodDocuments, type PeriodDocument } from "@/lib/periodDocs";
+import { schedulesSubmitted, type ScheduleSubmission } from "@/lib/submissions";
+import PeriodDialog from "./PeriodDialog";
+
+/** Schedule submissions, period documents and filed returns / acknowledgements behind the Schedules column. */
+interface PeriodExtras {
+  subs: Map<string, ScheduleSubmission>; // by period code
+  docs: Map<string, PeriodDocument[]>; // by YYYY-MM
+  filed: Map<string, ReturnDocument[]>; // by YYYY-MM
+  /** Migration 0038 not run yet. */
+  noDocs: boolean;
+}
+const NO_EXTRAS: PeriodExtras = { subs: new Map(), docs: new Map(), filed: new Map(), noDocs: false };
+
+/** Page outline icon for the Schedules column. */
+const PageIcon = () => (
+  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true">
+    <path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z" />
+    <path d="M14 3v5h5M8.5 13h7M8.5 16.5h7" />
+  </svg>
+);
 
 /** First taxable period shown. */
 const FIRST_PERIOD = "2020-01";
 const BUILTIN = Object.keys(IRD_STATUS_LABEL) as IrdBuiltinStatus[];
 /** "" all, "data" with return data, "unset" no status, otherwise a status key. */
 type Filter = string;
-type Order = "updated" | "period";
+type Order = "updated" | "period" | "schedules";
 
 interface PeriodRow {
   month: string; // YYYY-MM
@@ -32,6 +53,8 @@ interface PeriodRow {
   remarks: string | null;
   /** Last change to the period's status, voucher figures, remarks or voucher file (ISO time), if any. */
   updatedAt: string | null;
+  /** Item ticks of the period pop-up. */
+  done: Record<string, boolean>;
 }
 
 /** Number -> "1,234,567.89" for the value box; "" for null. */
@@ -46,6 +69,7 @@ const IRD_COLUMNS: ColumnSpec[] = [
   { key: "net_refund", label: "Net refund", num: true, className: "num" },
   { key: "input_less_paid", label: "Input tax less tax paid", num: true, className: "num" },
   { key: "status", label: "Status" },
+  { key: "schedules", label: "Schedules", none: true },
   { key: "voucher_date", label: "Date of credit voucher" },
   { key: "voucher_value", label: "Value of credit voucher", num: true, className: "num" },
   { key: "voucher", label: "Credit voucher (yes / no / file name)" },
@@ -114,13 +138,43 @@ export default function IrdStatusView() {
     return by;
   }, [comments]);
 
+  // Behind the Schedules column: schedule submissions, period documents (migration 0038) and filed returns.
+  // Each falls back to empty, so the tab keeps working without them (or without access to them).
+  const [extras, setExtras] = useState<PeriodExtras>(NO_EXTRAS);
+  const [periodOpen, setPeriodOpen] = useState<string | null>(null); // month whose pop-up is open
+  const loadExtras = useCallback(async () => {
+    if (!company) return setExtras(NO_EXTRAS);
+    let noDocs = false;
+    const [subs, docs, filed] = await Promise.all([
+      loadSubmissions(supabase, company.id).catch(() => [] as ScheduleSubmission[]),
+      loadPeriodDocuments(supabase, company.id).catch((e: unknown) => {
+        noDocs = isMissingTable(e);
+        return [] as PeriodDocument[];
+      }),
+      fetchAll<ReturnDocument>((a, b) =>
+        supabase.from("return_documents").select("*").eq("company_id", company.id).in("kind", ["return", "acknowledgement"]).range(a, b),
+      ).catch(() => [] as ReturnDocument[]),
+    ]);
+    const group = <T,>(list: T[], key: (x: T) => string) => {
+      const m = new Map<string, T[]>();
+      for (const x of list) m.set(key(x), [...(m.get(key(x)) ?? []), x]);
+      return m;
+    };
+    setExtras({
+      subs: new Map(subs.map((s) => [s.period_code, s])),
+      docs: group(docs, (d) => d.period),
+      filed: group(filed, (d) => monthKey(d.return_month)),
+      noDocs,
+    });
+  }, [supabase, company]);
+
   const load = useCallback(async () => {
     if (!company) {
       setData({ returns: [], statuses: [], vouchers: [], options: [] });
       return;
     }
     try {
-      const [d] = await Promise.all([loadIrdStatus(supabase, company.id), loadComments()]);
+      const [d] = await Promise.all([loadIrdStatus(supabase, company.id), loadComments(), loadExtras()]);
       setData(d);
       setError(null);
     } catch (e) {
@@ -128,7 +182,7 @@ export default function IrdStatusView() {
       setError(isMissingTable(e) ? `${msg}. Run supabase/migrations/0007_ird_status.sql in the Supabase SQL Editor.` : msg);
       setData({ returns: [], statuses: [], vouchers: [], options: [] });
     }
-  }, [supabase, company, loadComments]);
+  }, [supabase, company, loadComments, loadExtras]);
 
   useEffect(() => {
     setData(null);
@@ -142,7 +196,7 @@ export default function IrdStatusView() {
     const latest = [today, ...data.returns.map((r) => monthKey(r.return_month))].sort().pop()!;
     const by: Record<string, PeriodRow> = {};
     for (const k of monthsBetween(FIRST_PERIOD, latest))
-      by[k] = { month: k, hasData: false, deferred: null, refund: null, netRefund: null, inputLessPaid: null, status: null, voucherDate: null, voucherValue: null, voucher: null, remarks: null, updatedAt: null };
+      by[k] = { month: k, hasData: false, deferred: null, refund: null, netRefund: null, inputLessPaid: null, status: null, voucherDate: null, voucherValue: null, voucher: null, remarks: null, updatedAt: null, done: {} };
     for (const r of data.returns) {
       const row = by[monthKey(r.return_month)];
       if (!row) continue;
@@ -161,6 +215,7 @@ export default function IrdStatusView() {
       row.voucherValue = s.voucher_value;
       row.remarks = s.remarks ?? null;
       row.updatedAt = s.updated_at ?? null;
+      row.done = s.done ?? {};
     }
     for (const d of data.vouchers) {
       const row = by[monthKey(d.return_month)];
@@ -195,6 +250,14 @@ export default function IrdStatusView() {
     // Last updated first: periods changed most recently on top, then the rest newest period first.
     if (order === "updated")
       r = [...r].sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? "") || b.month.localeCompare(a.month));
+    // Most schedules submitted first (periods not on Schedule submissions last), then newest period first.
+    else if (order === "schedules") {
+      const n = (m: string) => {
+        const s = extras.subs.get(periodCode(m));
+        return s ? schedulesSubmitted(s) : -1;
+      };
+      r = [...r].sort((a, b) => n(b.month) - n(a.month) || b.month.localeCompare(a.month));
+    }
     return cf.apply(r, (x) => ({
       period_code: periodCode(x.month),
       taxable_period: mLabel(x.month),
@@ -209,7 +272,19 @@ export default function IrdStatusView() {
       remarks: x.remarks,
       updated: dayLabel(x.updatedAt),
     }));
-  }, [rows, filter, order, from, to, cf.apply, statusLabel]);
+  }, [rows, filter, order, from, to, cf.apply, statusLabel, extras]);
+
+  /** Tooltip and screen-reader label of a period's page icon. */
+  const scheduleTip = (m: string) => {
+    const s = extras.subs.get(periodCode(m));
+    const nDocs = (extras.docs.get(m)?.length ?? 0) + (extras.filed.get(m)?.length ?? 0);
+    return (
+      `${mLabel(m)}: ` +
+      (s ? `${schedulesSubmitted(s)} of 6 schedules submitted` : "not listed on Schedule submissions") +
+      (nDocs ? `, ${nDocs} document${nDocs === 1 ? "" : "s"} attached` : "") +
+      ". Click for details."
+    );
+  };
 
   async function save(row: PeriodRow, patch: Partial<Pick<IrdStatus, "status" | "voucher_date" | "voucher_value" | "remarks">>) {
     if (!company) return;
@@ -331,7 +406,23 @@ export default function IrdStatusView() {
           }}
         />
       )}
+      {periodOpen && (
+        <PeriodDialog
+          month={periodOpen}
+          submission={extras.subs.get(periodCode(periodOpen)) ?? null}
+          done={rows.find((r) => r.month === periodOpen)?.done ?? {}}
+          docs={extras.docs.get(periodOpen) ?? []}
+          returnDocs={extras.filed.get(periodOpen) ?? []}
+          onChanged={load}
+          onClose={() => setPeriodOpen(null)}
+        />
+      )}
       <input ref={fileRef} type="file" accept={DOC_ACCEPT} className="hidden" onChange={(e) => void onFile(e)} />
+      {extras.noDocs && (
+        <div className="msg msg-err">
+          Period documents and schedule ticks need supabase/migrations/0038_period_documents.sql: run it in the Supabase SQL Editor.
+        </div>
+      )}
 
       <div className="bar">
         <label className="field">
@@ -374,6 +465,7 @@ export default function IrdStatusView() {
           <select className="control" value={order} onChange={(e) => setOrder(e.target.value as Order)}>
             <option value="updated">Last updated first</option>
             <option value="period">Newest period first</option>
+            <option value="schedules">Most schedules submitted first</option>
           </select>
         </label>
         {(from || to) && (
@@ -422,6 +514,16 @@ export default function IrdStatusView() {
               <th className="num">Net refund (18)</th>
               <th className="num">Input tax less tax paid (5+6−8−8A+Q)</th>
               <th>Status</th>
+              <th aria-sort={order === "schedules" ? "descending" : undefined}>
+                <button
+                  type="button"
+                  className="bg-transparent border-0 p-0 font-[inherit] text-inherit cursor-pointer underline decoration-dotted"
+                  title="Sort by the number of schedules submitted"
+                  onClick={() => setOrder(order === "schedules" ? "updated" : "schedules")}
+                >
+                  Schedules{order === "schedules" ? " ▼" : ""}
+                </button>
+              </th>
               <th>Date of credit voucher</th>
               <th className="num">Value of credit voucher</th>
               <DocHeading title="Credit voucher" perm={p} />
@@ -433,13 +535,13 @@ export default function IrdStatusView() {
           <tbody>
             {!data ? (
               <tr>
-                <td colSpan={12} className="note">
+                <td colSpan={13} className="note">
                   Loading records…
                 </td>
               </tr>
             ) : !shown.length ? (
               <tr>
-                <td colSpan={12} className="note">
+                <td colSpan={13} className="note">
                   {cf.active ? "No periods match the column filters." : "No periods match."}
                 </td>
               </tr>
@@ -477,6 +579,20 @@ export default function IrdStatusView() {
                         ) : (
                           <StatusPill s={r.status} />
                         )}
+                      </td>
+                      <td className="text-center">
+                        <button
+                          type="button"
+                          className={
+                            "bg-transparent border-0 p-0.5 cursor-pointer text-accent align-middle " +
+                            (extras.subs.has(periodCode(r.month)) ? "" : "opacity-40")
+                          }
+                          title={scheduleTip(r.month)}
+                          aria-label={scheduleTip(r.month)}
+                          onClick={() => setPeriodOpen(r.month)}
+                        >
+                          <PageIcon />
+                        </button>
                       </td>
                       <td>
                         {p.edit && received ? (
@@ -564,7 +680,7 @@ export default function IrdStatusView() {
                   <td className="num">{fmt(sum(withData, (r) => r.refund ?? 0))}</td>
                   <td className="num">{fmt(sum(withData, (r) => r.netRefund ?? 0))}</td>
                   <td className="num">{fmt(sum(withData, (r) => r.inputLessPaid ?? 0))}</td>
-                  <td colSpan={2}></td>
+                  <td colSpan={3}></td>
                   <td className="num">{fmt(sum(shown, (r) => r.voucherValue ?? 0))}</td>
                   <td colSpan={3}></td>
                 </tr>
@@ -583,6 +699,7 @@ export default function IrdStatusView() {
         are a list of comments per period: the Remarks column shows the latest, and the comment button opens them all
         (who wrote each one and when) and adds a new one. Edit permission adds comments; delete permission removes them. Rows are listed last updated first (a change to the
         status, voucher, remarks or voucher file), then newest period first; switch Order to list them by period only.
+        The page icon shows the period’s schedule submissions and its attached documents.
       </div>
     </>
   );

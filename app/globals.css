@@ -130,6 +130,9 @@ body {
   .pill-info {
     @apply bg-accent-soft text-accent;
   }
+  .pill-grey {
+    @apply bg-line text-muted;
+  }
   .msg {
     @apply px-3 py-2 rounded bg-accent-soft text-ink text-[13px];
   }
@@ -219,6 +222,9 @@ body {
   }
   dialog.modal {
     @apply border border-line rounded-lg p-0 bg-surface text-ink w-[min(880px,calc(100%-32px))] max-h-[calc(100%-48px)];
+  }
+  dialog.modal.mid {
+    @apply w-[min(860px,calc(100%-32px))];
   }
   dialog.modal.wide {
     @apply w-[min(1280px,calc(100%-32px))];

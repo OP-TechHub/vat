@@ -119,12 +119,15 @@ export function Modal({
   children,
   footer,
   wide,
+  mid,
 }: {
   title: string;
   onClose: () => void;
   children: ReactNode;
   footer?: ReactNode;
   wide?: boolean;
+  /** 860 px wide (the VAT period pop-up and return viewer). */
+  mid?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -135,7 +138,7 @@ export function Modal({
   return (
     <dialog
       ref={ref}
-      className={"modal" + (wide ? " wide" : "")}
+      className={"modal" + (wide ? " wide" : mid ? " mid" : "")}
       onCancel={(e) => {
         e.preventDefault();
         onClose();

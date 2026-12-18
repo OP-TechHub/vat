@@ -168,6 +168,8 @@ export interface IrdStatus {
   voucher_value: number | null;
   /** Free-text remarks on the period (migration 0021). */
   remarks?: string | null;
+  /** Item ticks of the period pop-up's Submissions view, e.g. {"sch3": true} (migration 0038). */
+  done?: Record<string, boolean> | null;
   updated_at?: string;
   updated_by?: string | null;
 }
