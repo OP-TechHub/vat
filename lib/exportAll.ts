@@ -17,6 +17,7 @@ import {
   type IrdStatusData,
 } from "./data";
 import { exportWorkbook } from "./export";
+import { listingWorkbook, loadListing, type CusdecRow } from "./cusdecListing";
 import { mLabel, monthKey, monthsBetween, monthsOf, periodCode, yearLabel } from "./format";
 import { matrix, monthWise, pm, returnVsLedger, tiles } from "./reports";
 import { cusdecsAvailability, periodLabel, schedulesSubmitted, type ScheduleSubmission } from "./submissions";
@@ -75,7 +76,7 @@ export async function vatAllWorkbook(
 ): Promise<{ wb: XLSX.WorkBook; filename: string }> {
   const emptyFiling: FilingData = { returns: [], documents: [] };
   const emptyIrd: IrdStatusData = { returns: [], statuses: [], vouchers: [], options: [] };
-  const [invoices, schedule, returns, exports, importEntries, filing, ird, submissions] = await Promise.all([
+  const [invoices, schedule, returns, exports, importEntries, filing, ird, submissions, cusdecs] = await Promise.all([
     loadInvoices(sb, companyId, year),
     loadScheduleLines(sb, companyId, year),
     loadReturns(sb, companyId, year),
@@ -84,6 +85,7 @@ export async function vatAllWorkbook(
     canView("filing") ? missingOk(loadFiling(sb, companyId), emptyFiling) : emptyFiling,
     canView("ird_status") ? missingOk(loadIrdStatus(sb, companyId), emptyIrd) : emptyIrd,
     canView("submissions") ? missingOk(loadSubmissions(sb, companyId), [] as ScheduleSubmission[]) : [],
+    canView("cusdecs") ? missingOk(loadListing(sb, companyId), [] as CusdecRow[]) : [],
   ]);
 
   const months = monthsOf(year);
@@ -110,6 +112,7 @@ export async function vatAllWorkbook(
   if (canView("filing")) filingSheet(wb, filing);
   if (canView("ird_status")) irdSheet(wb, ird);
   if (canView("submissions")) submissionsSheet(wb, submissions);
+  if (canView("cusdecs")) cusdecSheets(wb, cusdecs);
 
   if (!wb.SheetNames.length) addSheet(wb, "No data", ["You have no access to any VAT tab for this company."], []);
   return { wb, filename: fileSafe(`VAT data ${companyName} ${yearLabel(year).replace("/", "-")} ${stamp()}.xlsx`) };
@@ -215,6 +218,15 @@ function submissionsSheet(wb: XLSX.WorkBook, subs: ScheduleSubmission[]) {
       r.sch3, r.sch4, r.sch6, r.sch7, `${schedulesSubmitted(r)} of 6`, r.svat06, r.rmi, r.return_availability, cusdecsAvailability(r), r.sch6_cusdecs,
       r.cusdecs_in_register, r.remarks]),
   );
+}
+
+/** Export and Import CusDecs, all years, in the Customs report layout (as the CusDecs tab downloads them). */
+function cusdecSheets(wb: XLSX.WorkBook, rows: CusdecRow[]) {
+  for (const d of ["export", "import"] as const) {
+    const of = rows.filter((r) => r.direction === d).sort((a, b) => a.cusdec_date.localeCompare(b.cusdec_date));
+    const ws = listingWorkbook(d, of).Sheets[d === "export" ? "Report_EX" : "Report_IM"];
+    XLSX.utils.book_append_sheet(wb, ws, d === "export" ? "Export CusDecs" : "Import CusDecs");
+  }
 }
 
 // ---- TIEP -----------------------------------------------------------------------------------------------------

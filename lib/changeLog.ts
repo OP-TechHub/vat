@@ -162,6 +162,8 @@ export function rowLabel(r: ChangeRow): string {
       return `IRD status ${month(x.return_month)}`;
     case "schedule_submissions":
       return `Schedule submissions ${x.period_code} (${periodLabel(String(x.period_code))})`;
+    case "cusdec_listing":
+      return `${x.direction === "export" ? "Export" : "Import"} CusDec ${x.series ?? ""} ${x.cusdec_no} (${x.cusdec_date})`;
     case "sales_invoices":
       return `${x.type} sales invoice ${x.invoice_no}`;
     case "sales_invoice_lines":

@@ -21,6 +21,7 @@ export type TabKey =
   | "filing"
   | "ird_status"
   | "submissions"
+  | "cusdecs"
   // Registers
   | "reg_imports"
   | "reg_exports"
@@ -143,6 +144,7 @@ export const TABS: TabDef[] = [
   { key: "filing", module: "vat", href: "/vat/filing", label: "Return filing", actions: ["upload", "delete"] },
   { key: "ird_status", module: "vat", href: "/vat/ird-status", label: "IRD status", actions: ["upload", "edit", "delete"] },
   { key: "submissions", module: "vat", href: "/vat/submissions", label: "Schedule submissions", actions: ["upload", "edit", "delete"] },
+  { key: "cusdecs", module: "vat", href: "/vat/cusdecs", label: "CusDecs", actions: ["upload", "edit", "delete"] },
 
   { key: "tiep_summary", module: "tiep", href: "/tiep/summary", label: "Summary", actions: [] },
   { key: "tiep_status_entries", module: "tiep", group: "tiep_status", href: "/tiep/status/entries", label: "By customs entry", actions: [] },
