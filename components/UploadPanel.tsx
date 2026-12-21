@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { useApp } from "./AppShell";
-import { mLabel, monthStart, monthsOf } from "@/lib/format";
+import { mLabel, monthStart } from "@/lib/format";
 import {
   parseExport,
   parseLedger,
@@ -72,12 +72,11 @@ export default function UploadPanel({
   canReplace: boolean;
   onSaved?: (month: string) => void;
 }) {
-  const { supabase, company, year, reload, flash } = useApp();
+  const { supabase, company, year, months, reload, flash } = useApp();
   const [pending, setPending] = useState<Pending | null>(null);
   const [parseError, setParseError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
-  const months = monthsOf(year);
 
   // Discard any preview when the month or company changes.
   useEffect(() => {

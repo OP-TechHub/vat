@@ -1,6 +1,6 @@
 /** Excel export: Invoice Listing, IRD Submitted Input, Export Reconciliation, Import Register, VAT Returns. Ported from the prototype. */
 import * as XLSX from "xlsx";
-import { cents, mLabel, monthKey, monthsOf, yearLabel } from "./format";
+import { cents, mLabel, monthKey, monthsFor, yearLabel } from "./format";
 import { RETURN_FIELDS, cm, isClaimed, pm, rm } from "./reports";
 import { customsEntryMonth } from "./matchDocuments";
 import {
@@ -21,7 +21,13 @@ export function exportWorkbook(
   exports: ExportSale[] = [],
   importEntries: CustomsEntry[] = [],
 ): { wb: XLSX.WorkBook; filename: string } {
-  const months = monthsOf(year);
+  const months = monthsFor(year, [
+    ...invoices.map(pm),
+    ...invoices.map(cm),
+    ...schedule.map(rm),
+    ...returns.map(rm),
+    ...exports.map((e) => monthKey(e.sales_month)),
+  ]);
   const wb = XLSX.utils.book_new();
 
   const inv = invoices

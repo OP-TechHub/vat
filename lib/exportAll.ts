@@ -18,8 +18,8 @@ import {
 } from "./data";
 import { exportWorkbook } from "./export";
 import { listingWorkbook, loadListing, type CusdecRow } from "./cusdecListing";
-import { mLabel, monthKey, monthsBetween, monthsOf, periodCode, yearLabel } from "./format";
-import { matrix, monthWise, pm, returnVsLedger, tiles } from "./reports";
+import { mLabel, monthKey, monthsBetween, monthsFor, monthsOf, periodCode, yearLabel } from "./format";
+import { cm, matrix, monthWise, pm, returnVsLedger, tiles } from "./reports";
 import { cusdecsAvailability, periodLabel, schedulesText, type ScheduleSubmission } from "./submissions";
 import { IRD_STATUS_LABEL, type Invoice, type ScheduleLine, type VatReturn } from "./types";
 import type { Perm, TabKey } from "./permissions";
@@ -88,7 +88,12 @@ export async function vatAllWorkbook(
     canView("cusdecs") ? missingOk(loadListing(sb, companyId), [] as CusdecRow[]) : [],
   ]);
 
-  const months = monthsOf(year);
+  const months = monthsFor(year, [
+    ...invoices.map(pm),
+    ...invoices.map(cm),
+    ...schedule.map((s) => monthKey(s.return_month)),
+    ...returns.map((s) => monthKey(s.return_month)),
+  ]);
   const yearInvoices = invoices.filter((r) => months.includes(pm(r)));
   const wb = XLSX.utils.book_new();
 

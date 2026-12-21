@@ -30,8 +30,13 @@ export const mLabel = (k: string | null | undefined): string =>
 /** "YYYY-MM" -> "Apr" */
 export const mShort = (k: string | null | undefined): string => (k ? MN[+k.slice(5, 7) - 1] : "");
 
-/** Tax-year label: 2026 -> "2026/27" */
-export const yearLabel = (y: number): string => y + "/" + String(y + 1).slice(2);
+/** The tax-year selector’s "All" choice: every tax year the company has data for. */
+export const ALL_YEARS = 0;
+/** Earliest tax year offered: April 2019 to March 2020, which holds the first filing period (Jan 2020). */
+export const FIRST_TAX_YEAR = 2019;
+
+/** Tax-year label: 2026 -> "2026/27"; ALL_YEARS -> "All years". */
+export const yearLabel = (y: number): string => (y === ALL_YEARS ? "All years" : y + "/" + String(y + 1).slice(2));
 
 /** Tax year (April to March) that a "YYYY-MM" or "YYYY-MM-DD" key falls in. */
 export const taxYearOf = (k: string): number => {
@@ -41,10 +46,27 @@ export const taxYearOf = (k: string): number => {
 };
 
 /** First and last calendar day of a tax year as ISO dates. */
-export const yearRange = (year: number): { from: string; to: string } => ({
-  from: year + "-04-01",
-  to: year + 1 + "-03-31",
-});
+export const yearRange = (year: number): { from: string; to: string } =>
+  year === ALL_YEARS ? { from: "1900-01-01", to: "2999-12-31" } : { from: year + "-04-01", to: year + 1 + "-03-31" };
+
+/**
+ * Month keys of the selected tax year; for ALL_YEARS, every tax year from the earliest to the latest month in
+ * `keys` (the months of the data held), and at least 2019/20 to the current tax year. April to March, ascending.
+ */
+export function monthsFor(year: number, keys: Iterable<string | null | undefined> = []): string[] {
+  if (year !== ALL_YEARS) return monthsOf(year);
+  let lo = FIRST_TAX_YEAR;
+  let hi = taxYearOf(new Date().toISOString().slice(0, 10));
+  for (const k of keys) {
+    if (!k || !/^\d{4}-\d{2}/.test(k)) continue;
+    const y = taxYearOf(k);
+    if (y < lo && y >= 1990) lo = y;
+    if (y > hi && y <= 2100) hi = y;
+  }
+  const out: string[] = [];
+  for (let y = lo; y <= hi; y++) out.push(...monthsOf(y));
+  return out;
+}
 
 /** First day of a month key as an ISO date, for date columns. */
 export const monthStart = (k: string): string => k.slice(0, 7) + "-01";

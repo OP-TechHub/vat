@@ -11,6 +11,7 @@ import {
   type ReactNode,
 } from "react";
 import Link from "next/link";
+import Logo from "./Logo";
 import { usePathname } from "next/navigation";
 import type { Db } from "@/lib/supabase/schema";
 import { createClient } from "@/lib/supabase/client";
@@ -40,8 +41,9 @@ import {
 } from "@/lib/permissions";
 import { runHousekeeping } from "@/lib/changeLog";
 import { BUCKET } from "@/lib/documents";
-import { monthsOf, taxYearOf, yearLabel } from "@/lib/format";
-import { pm } from "@/lib/reports";
+import { ALL_YEARS, FIRST_TAX_YEAR, monthKey, monthsFor, taxYearOf, yearLabel } from "@/lib/format";
+import { customsEntryMonth } from "@/lib/matchDocuments";
+import { cm, pm } from "@/lib/reports";
 import { tiepAllWorkbook, vatAllWorkbook } from "@/lib/exportAll";
 import { downloadWorkbook } from "@/lib/download";
 import type { Company, CustomsEntry, ExportSale, Invoice, Role, ScheduleLine, VatReturn } from "@/lib/types";
@@ -100,11 +102,10 @@ export function useApp(): AppState {
 
 const EMPTY: YearData = { invoices: [], schedule: [], returns: [], exports: [], importEntries: [] };
 const LS_COMPANY = "vat.company";
-const LS_YEAR = "vat.year";
+// A new key, so that everyone starts on "All" once; the choice is then remembered as before.
+const LS_YEAR = "vat.year.v2";
 
 const currentTaxYear = () => taxYearOf(new Date().toISOString().slice(0, 10));
-/** Earliest tax year offered: April 2019 to March 2020, which holds the first filing period (Jan 2020). */
-const FIRST_TAX_YEAR = 2019;
 
 /** PostgREST's error when a table, view or column from an unapplied migration is queried. */
 const isMissingTable = (e: unknown) =>
@@ -138,7 +139,7 @@ export default function AppShell({
 
   const [ready, setReady] = useState(false);
   const [companyId, setCompanyId] = useState<string>(companies[0]?.id ?? "");
-  const [year, setYearState] = useState<number>(currentTaxYear());
+  const [year, setYearState] = useState<number>(ALL_YEARS);
   const [role, setRole] = useState<Role | null>(null);
   const [permRows, setPermRows] = useState<TabPermRow[]>([]);
   const [enabledModules, setEnabledModules] = useState<ModuleKey[]>([]);
@@ -153,8 +154,9 @@ export default function AppShell({
     try {
       const c = localStorage.getItem(LS_COMPANY);
       if (c && companies.some((x) => x.id === c)) setCompanyId(c);
-      const y = Number(localStorage.getItem(LS_YEAR));
-      if (y >= 2000 && y <= 2100) setYearState(y);
+      const stored = localStorage.getItem(LS_YEAR);
+      const y = Number(stored);
+      if (stored != null && (y === ALL_YEARS || (y >= 2000 && y <= 2100))) setYearState(y);
     } catch {
       /* storage unavailable */
     }
@@ -309,14 +311,29 @@ export default function AppShell({
     housekept.current.add(companyId);
     runHousekeeping(supabase, companyId, BUCKET).catch(() => {});
   }, [isAdmin, companyId, supabase]);
-  const months = useMemo(() => monthsOf(year), [year]);
+  // A tax year’s months; for All, every tax year from the earliest to the latest month of the data held.
+  const months = useMemo(
+    () =>
+      year === ALL_YEARS
+        ? monthsFor(year, [
+            ...data.invoices.map(pm),
+            ...data.invoices.map(cm),
+            ...data.schedule.map((s) => monthKey(s.return_month)),
+            ...data.returns.map((s) => monthKey(s.return_month)),
+            ...data.exports.map((e) => monthKey(e.sales_month)),
+            ...data.importEntries.map((e) => customsEntryMonth(e)),
+          ])
+        : monthsFor(year),
+    [year, data],
+  );
   const yearInvoices = useMemo(() => data.invoices.filter((r) => months.includes(pm(r))), [data.invoices, months]);
 
   // Tax years from 2019/20 (the filing register starts Jan 2020) to next year.
   const years = useMemo(() => {
     const cur = currentTaxYear();
     const ys: number[] = [];
-    for (let y = Math.min(FIRST_TAX_YEAR, year); y <= Math.max(cur + 1, year); y++) ys.push(y);
+    const sel = year === ALL_YEARS ? cur : year;
+    for (let y = Math.min(FIRST_TAX_YEAR, sel); y <= Math.max(cur + 1, sel); y++) ys.push(y);
     return ys;
   }, [year]);
 
@@ -376,7 +393,8 @@ export default function AppShell({
         <header className="flex flex-wrap gap-3 items-end justify-between">
           <div>
             <h1 className="text-[22px] font-semibold m-0">
-              <Link href="/" className="no-underline text-inherit" title="Home">
+              <Link href="/" className="no-underline text-inherit inline-flex items-center gap-2.5" title="Home">
+                <Logo size={34} className="shrink-0" />
                 {title}
               </Link>
             </h1>
@@ -386,7 +404,7 @@ export default function AppShell({
                 : !company
                   ? "You are not a member of any company yet."
                   : inVat
-                    ? `${yearInvoices.length} ledger invoices held for ${yearLabel(year)}` + (role ? ` · ${role}` : "")
+                    ? `${yearInvoices.length} ledger invoices held for ${year === ALL_YEARS ? "all years" : yearLabel(year)}` + (role ? ` · ${role}` : "")
                     : company.name + (role ? ` · ${role}` : "")}
             </div>
           </div>
@@ -411,6 +429,7 @@ export default function AppShell({
               <label className="field">
                 Tax year
                 <select className="control" value={year} onChange={(e) => setYear(+e.target.value)}>
+                  <option value={ALL_YEARS}>All</option>
                   {years.map((y) => (
                     <option key={y} value={y}>
                       {yearLabel(y)}

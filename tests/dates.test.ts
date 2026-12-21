@@ -112,3 +112,17 @@ describe("money formatting", () => {
     expect(fmt0(null)).toBe("");
   });
 });
+
+describe("All tax years", () => {
+  it("spans every tax year of the data, at least 2019/20 to the current one", async () => {
+    const { ALL_YEARS, monthsFor } = await import("@/lib/format");
+    expect(yearLabel(ALL_YEARS)).toBe("All years");
+    expect(yearRange(ALL_YEARS)).toEqual({ from: "1900-01-01", to: "2999-12-31" });
+    expect(monthsFor(2026)).toEqual(monthsOf(2026));
+    const all = monthsFor(ALL_YEARS, ["2017-05", "", null, "2030-02-14"]);
+    expect(all[0]).toBe("2017-04");
+    expect(all[all.length - 1]).toBe("2030-03");
+    expect(all.length).toBe(13 * 12);
+    expect(monthsFor(ALL_YEARS)[0]).toBe("2019-04");
+  });
+});
