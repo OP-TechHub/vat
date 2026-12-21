@@ -12,11 +12,14 @@ import { downloadWorkbook } from "@/lib/download";
 import { parseSubmissions, submissionsWorkbook } from "@/lib/parse";
 import {
   CHOICES,
+  CUSDEC_CHOICES,
   comparePeriods,
   cusdecsAvailability,
+  cusdecsWorkedOut,
   periodLabel,
   periodStart,
   schedulesSubmitted,
+  schedulesText,
   submissionTotals,
   type ScheduleSubmission,
   type SubmissionRow,
@@ -50,11 +53,12 @@ const COLUMNS: ColumnSpec[] = [
 const GOOD = /^(submitted|available|received|full)$/i;
 const BAD = /^(not submitted|not available|not received|no cusdecs)$/i;
 const WARN = /^partial$/i;
+const GREY = /^(not applicable|no sch 6 exports)$/i;
 
 /** A status as a coloured pill: green done, red missing, amber partial, plain otherwise. */
 function Status({ v }: { v: string | null }) {
   if (!v) return <span className="text-muted">—</span>;
-  const cls = GOOD.test(v) ? "pill-good" : BAD.test(v) ? "pill-bad" : WARN.test(v) ? "pill-warn" : "";
+  const cls = GOOD.test(v) ? "pill-good" : BAD.test(v) ? "pill-bad" : WARN.test(v) ? "pill-warn" : GREY.test(v) ? "pill-grey" : "";
   return cls ? <span className={"pill " + cls}>{v}</span> : <span className="text-muted">{v}</span>;
 }
 
@@ -74,6 +78,7 @@ const blankRow = (code: string): SubmissionRow => ({
   return_availability: null,
   sch6_cusdecs: null,
   cusdecs_in_register: null,
+  cusdecs_availability: null,
   remarks: null,
 });
 
@@ -361,7 +366,7 @@ export default function SubmissionsView() {
         <td>{choice("sch4")}</td>
         <td>{choice("sch6")}</td>
         <td>{choice("sch7")}</td>
-        <td className="num">{schedulesSubmitted(r)} of 6</td>
+        <td className="num">{schedulesText(r)}</td>
         <td>{choice("svat06")}</td>
         <td>{choice("rmi")}</td>
         <td>
@@ -380,7 +385,28 @@ export default function SubmissionsView() {
           )}
         </td>
         <td>
-          <Status v={avail} />
+          {editing ? (
+            <select
+              className="control w-[150px]"
+              value={r.cusdecs_availability ?? ""}
+              disabled={rowBusy}
+              aria-label={`Cusdecs availability for ${r.period_code}`}
+              title="Worked out from Sch 6 CusDecs and CusDecs in register unless set here"
+              onChange={(e) => void save(r, { cusdecs_availability: e.target.value || null })}
+            >
+              <option value="">Worked out ({cusdecsWorkedOut(r)})</option>
+              {CUSDEC_CHOICES.map((o) => (
+                <option key={o} value={o}>
+                  {o}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <span title={r.cusdecs_availability ? "Set by hand" : "Worked out from Sch 6 CusDecs and CusDecs in register"}>
+              <Status v={avail} />
+              {r.cusdecs_availability ? <span className="text-muted text-xs"> (set)</span> : null}
+            </span>
+          )}
         </td>
         <td className="num">{number("sch6_cusdecs", 0, r.sch6_cusdecs ?? "")}</td>
         <td className="num">{number("cusdecs_in_register", 0, r.cusdecs_in_register ?? "")}</td>
@@ -581,8 +607,8 @@ export default function SubmissionsView() {
         (Sch 2 when it carries an amount). Cusdecs availability compares the Sch 6 export CusDecs with those found in the
         CusDec register: Full, Partial, No CusDecs, or No Sch 6 Exports when the period has none. SVAT 06 is counted out of
         the periods where it applies. The totals row follows the filters. Use Remarks for follow-ups such as “investigate
-        the ledger”. Click Available to view or download that period’s return.
-        {p.edit && " With edit permission, “Edit uploaded data” lets every column be changed in place, and new months be added."}
+        the ledger”. Return availability turns Available by itself when the period’s return file is attached (Return filing, or the IRD status period pop-up), and back to Not Available when it is removed. Schedules marked Not Applicable are left out of “n of 6”. Click Available to view or download that period’s return.
+        {p.edit && " With edit permission, “Edit uploaded data” lets every column be changed in place (Cusdecs availability can be set by hand instead of worked out), and new months be added."}
       </div>
       {viewing && (
         <ReturnViewer

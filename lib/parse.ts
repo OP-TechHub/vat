@@ -22,7 +22,8 @@ import {
   isPeriodCode,
   periodFromLabel,
   periodLabel,
-  schedulesSubmitted,
+  cusdecsWorkedOut,
+  schedulesText,
   submissionTotals,
   type SubmissionRow,
 } from "./submissions";
@@ -785,6 +786,7 @@ export function parseSubmissions(buf: ArrayBuffer | Uint8Array): { sheet: string
     ret: col(/return ?avail/),
     sch6c: col(/^sch ?6 ?cus ?decs?$/, /^sch ?6 cus ?dec/),
     reg: col(/in register/),
+    avail: col(/^cus ?decs? ?avail/),
     remarks: col(/remarks?/, /^notes?$/),
   };
   const text = (r: Cell[], i: number) => (i < 0 ? null : str(r[i]) || null);
@@ -822,6 +824,10 @@ export function parseSubmissions(buf: ArrayBuffer | Uint8Array): { sheet: string
       cusdecs_in_register: c.reg < 0 ? null : numOrNull(r[c.reg], 0),
       remarks: text(r, c.remarks),
     });
+    // Cusdecs availability is worked out from the counts; a different value in the file was set by hand.
+    const row = by.get(code)!;
+    const avail = text(r, c.avail);
+    row.cusdecs_availability = avail && avail.toLowerCase() !== cusdecsWorkedOut(row).toLowerCase() ? avail : null;
   }
   const rows = [...by.values()].sort((a, b) => comparePeriods(b.period_code, a.period_code));
   if (!rows.length) throw new UploadError(`No periods were found in sheet “${name}”. Each row needs a Period Code such as 2632.`);
@@ -849,7 +855,7 @@ export function submissionsWorkbook(rows: SubmissionRow[], company = ""): XLSX.W
     r.sch4,
     r.sch6,
     r.sch7,
-    `${schedulesSubmitted(r)} of 6`,
+    schedulesText(r),
     r.svat06,
     r.rmi,
     r.return_availability,

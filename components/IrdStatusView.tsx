@@ -11,7 +11,7 @@ import { fetchAll, loadIrdStatus, loadSubmissions, type IrdStatusData } from "@/
 import { DOC_ACCEPT, documentUrl, isMissingTable, removeDocument, uploadDocument } from "@/lib/documents";
 import { IRD_STATUS_LABEL, type IrdBuiltinStatus, type IrdStatus, type IrdStatusOption, type IrdStatusValue, type ReturnDocument } from "@/lib/types";
 import { loadPeriodDocuments, type PeriodDocument } from "@/lib/periodDocs";
-import { schedulesSubmitted, type ScheduleSubmission } from "@/lib/submissions";
+import { schedulesSubmitted, schedulesText, type ScheduleSubmission } from "@/lib/submissions";
 import PeriodDialog from "./PeriodDialog";
 
 /** Schedule submissions, period documents and filed returns / acknowledgements behind the Schedules column. */
@@ -428,7 +428,7 @@ export default function IrdStatusView() {
     const nDocs = (extras.docs.get(m)?.length ?? 0) + (extras.filed.get(m)?.length ?? 0);
     return (
       `${mLabel(m)}: ` +
-      (s ? `${schedulesSubmitted(s)} of 6 schedules submitted` : "not listed on Schedule submissions") +
+      (s ? `${schedulesText(s)} schedules submitted` : "not listed on Schedule submissions") +
       (nDocs ? `, ${nDocs} document${nDocs === 1 ? "" : "s"} attached` : "") +
       ". Click for details."
     );

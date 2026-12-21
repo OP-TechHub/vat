@@ -20,7 +20,7 @@ import { exportWorkbook } from "./export";
 import { listingWorkbook, loadListing, type CusdecRow } from "./cusdecListing";
 import { mLabel, monthKey, monthsBetween, monthsOf, periodCode, yearLabel } from "./format";
 import { matrix, monthWise, pm, returnVsLedger, tiles } from "./reports";
-import { cusdecsAvailability, periodLabel, schedulesSubmitted, type ScheduleSubmission } from "./submissions";
+import { cusdecsAvailability, periodLabel, schedulesText, type ScheduleSubmission } from "./submissions";
 import { IRD_STATUS_LABEL, type Invoice, type ScheduleLine, type VatReturn } from "./types";
 import type { Perm, TabKey } from "./permissions";
 import { loadTiep, type TiepData } from "./tiep/data";
@@ -215,7 +215,7 @@ function submissionsSheet(wb: XLSX.WorkBook, subs: ScheduleSubmission[]) {
       "Sch 6 Article Export", "Sch 7 Service Export", "Schedules submitted", "SVAT 06", "RMI", "Return availability", "Cusdecs availability",
       "Sch 6 CusDecs", "CusDecs in register", "Remarks"],
     rows.map((r) => [r.selected ? "Yes" : "", Number(r.period_code), periodLabel(r.period_code), r.deferred_input_vat, r.sch1, r.sch2_input_vat ?? r.sch2_note,
-      r.sch3, r.sch4, r.sch6, r.sch7, `${schedulesSubmitted(r)} of 6`, r.svat06, r.rmi, r.return_availability, cusdecsAvailability(r), r.sch6_cusdecs,
+      r.sch3, r.sch4, r.sch6, r.sch7, schedulesText(r), r.svat06, r.rmi, r.return_availability, cusdecsAvailability(r), r.sch6_cusdecs,
       r.cusdecs_in_register, r.remarks]),
   );
 }

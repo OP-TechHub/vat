@@ -2,7 +2,9 @@
  * Schedule submissions (migration 0020): the VAT schedule submission status of each taxable period, as in the
  * "DVAT Plan" workbook. Periods are IRD codes YYQM: quarter Q of 20YY, month M of the quarter, M = 0 for a
  * quarterly period (1910 = Jan–Mar 2019, 2632 = Aug 2026). "Schedules submitted" and "Cusdecs availability"
- * are worked out here from the stored columns, never stored.
+ * are worked out here from the stored columns; Cusdecs availability can be set by hand (migration 0041), which
+ * then overrides the worked-out value. Return availability is set to Available by the database when a return
+ * file is attached (Return filing or the IRD status period pop-up), and can still be changed by hand.
  */
 import { MN } from "./format";
 
@@ -24,6 +26,8 @@ export interface ScheduleSubmission {
   return_availability: string | null;
   sch6_cusdecs: number | null;
   cusdecs_in_register: number | null;
+  /** Set by hand (migration 0041): overrides the worked-out Cusdecs availability; null = worked out. */
+  cusdecs_availability?: string | null;
   remarks: string | null;
   updated_at?: string;
   updated_by?: string | null;
@@ -37,13 +41,13 @@ export const STATUS_FIELDS = ["sch1", "sch3", "sch4", "sch6", "sch7"] as const;
 
 /** Choices offered when editing, by column; uploads may hold other text, which is kept and shown as is. */
 export const CHOICES: Record<string, string[]> = {
-  sch1: ["Submitted", "Not Submitted"],
-  sch3: ["Submitted", "Not Submitted"],
-  sch4: ["Submitted", "Not Submitted"],
-  sch6: ["Submitted", "Not Submitted"],
-  sch7: ["Submitted", "Not Submitted"],
+  sch1: ["Submitted", "Not Submitted", "Not Applicable"],
+  sch3: ["Submitted", "Not Submitted", "Not Applicable"],
+  sch4: ["Submitted", "Not Submitted", "Not Applicable"],
+  sch6: ["Submitted", "Not Submitted", "Not Applicable"],
+  sch7: ["Submitted", "Not Submitted", "Not Applicable"],
   svat06: ["Submitted", "Not Submitted", "Not Applicable"],
-  rmi: ["Received", "Not Received"],
+  rmi: ["Received", "Not Received", "Not Applicable"],
   return_availability: ["Available", "Not Available"],
 };
 
@@ -94,13 +98,32 @@ export function comparePeriods(a: string, b: string): number {
 
 const submitted = (v: string | null | undefined) => /^submitted$/i.test((v ?? "").trim());
 
+const notApplicable = (v: string | null | undefined) => /^not applicable$/i.test((v ?? "").trim());
+
 /** Schedules filed of the six (Sch 1, 2, 3, 4, 6, 7): Sch 2 counts when it carries an amount. */
 export function schedulesSubmitted(r: SubmissionRow): number {
   return STATUS_FIELDS.filter((f) => submitted(r[f])).length + ((r.sch2_input_vat ?? 0) > 0 ? 1 : 0);
 }
 
-/** Whether the Sch 6 export CusDecs are in the CusDec register. */
-export function cusdecsAvailability(r: SubmissionRow): "No Sch 6 Exports" | "No CusDecs" | "Full" | "Partial" {
+/** Schedules that apply to the period: the six, less those marked Not Applicable (Sch 2 by its note). */
+export function schedulesApplicable(r: SubmissionRow): number {
+  return 6 - STATUS_FIELDS.filter((f) => notApplicable(r[f])).length - (r.sch2_input_vat == null && notApplicable(r.sch2_note) ? 1 : 0);
+}
+
+/** "4 of 6", or "4 of 5" when a schedule is Not Applicable. */
+export const schedulesText = (r: SubmissionRow) => `${schedulesSubmitted(r)} of ${schedulesApplicable(r)}`;
+
+export const CUSDEC_CHOICES = ["Full", "Partial", "No CusDecs", "No Sch 6 Exports"] as const;
+type CusdecsAvailability = (typeof CUSDEC_CHOICES)[number];
+
+/** Whether the Sch 6 export CusDecs are in the CusDec register: as set by hand, else worked out. */
+export function cusdecsAvailability(r: SubmissionRow): CusdecsAvailability {
+  const set = CUSDEC_CHOICES.find((c) => c.toLowerCase() === (r.cusdecs_availability ?? "").trim().toLowerCase());
+  return set ?? cusdecsWorkedOut(r);
+}
+
+/** Cusdecs availability from the counts: Sch 6 CusDecs against those in the register. */
+export function cusdecsWorkedOut(r: SubmissionRow): CusdecsAvailability {
   const sch6 = r.sch6_cusdecs ?? 0;
   const held = r.cusdecs_in_register ?? 0;
   if (sch6 <= 0) return "No Sch 6 Exports";

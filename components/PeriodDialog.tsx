@@ -23,7 +23,7 @@ import {
   type PeriodDocKind,
   type PeriodDocument,
 } from "@/lib/periodDocs";
-import { cusdecsAvailability, schedulesSubmitted, type ScheduleSubmission } from "@/lib/submissions";
+import { cusdecsAvailability, schedulesText, type ScheduleSubmission } from "@/lib/submissions";
 import type { ReturnDocument, VatReturn } from "@/lib/types";
 
 const GOOD = /^(submitted|available|received|full)$/i;
@@ -243,7 +243,7 @@ export default function PeriodDialog({
   ) : (
     <>
       <div>
-        <strong>{schedulesSubmitted(s)} of 6</strong> schedules submitted{s.selected ? ", selected" : ""}
+        <strong>{schedulesText(s)}</strong> schedules submitted{s.selected ? ", selected" : ""}
       </div>
       <table className="tbl">
         <tbody>
