@@ -301,22 +301,11 @@ export async function loadFiling(sb: Db, companyId: string): Promise<FilingData>
   return { returns, documents };
 }
 
-/** Cages of a return shown on the IRD status tab: 4, 5, 6, 8, 8A, 15, Q and 18. */
-export type IrdStatusReturn = Pick<
-  VatReturn,
-  | "return_month"
-  | "imports_deferred"
-  | "imports_upfront"
-  | "local_tax"
-  | "disallowed"
-  | "disallowed_suspended"
-  | "gross_refund"
-  | "monthly_payments"
-  | "net_refund_payable"
->;
+/** A return as the IRD status tab uses it: every cage, for its own columns and the VAT reconciliation lines. */
+export type IrdStatusReturn = VatReturn;
 
 export interface IrdStatusData {
-  /** Every return held for the company, limited to the cages the IRD status tab shows. */
+  /** Every return held for the company, every cage. */
   returns: IrdStatusReturn[];
   statuses: IrdStatus[];
   vouchers: ReturnDocument[];
@@ -337,7 +326,7 @@ export async function loadIrdStatus(sb: Db, companyId: string): Promise<IrdStatu
     fetchAll<IrdStatusReturn>((a, b) =>
       sb
         .from("vat_returns")
-        .select("return_month,imports_deferred,imports_upfront,local_tax,disallowed,disallowed_suspended,gross_refund,monthly_payments,net_refund_payable")
+        .select("*")
         .eq("company_id", companyId)
         .order("return_month")
         .range(a, b),

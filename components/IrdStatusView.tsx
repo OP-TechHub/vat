@@ -1,18 +1,29 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import { useApp } from "./AppShell";
 import { DocActions, IconLegend, docIcons } from "./DocActions";
 import CellInput from "./CellInput";
 import { Modal } from "./tiep/ui";
 import { ClearFilters, FilterRow, useColumnFilters, type ColumnSpec } from "./ColumnFilters";
-import { fmt, mLabel, monthKey, monthsBetween, periodCode, sum } from "@/lib/format";
+import { fmt, mLabel, monthKey, periodCode, sum } from "@/lib/format";
 import { fetchAll, loadIrdStatus, loadSubmissions, type IrdStatusData } from "@/lib/data";
+import { agreed } from "@/lib/reports";
 import { DOC_ACCEPT, documentUrl, isMissingTable, removeDocument, uploadDocument } from "@/lib/documents";
-import { IRD_STATUS_LABEL, type IrdBuiltinStatus, type IrdStatus, type IrdStatusOption, type IrdStatusValue, type ReturnDocument } from "@/lib/types";
+import {
+  IRD_STATUS_LABEL,
+  type IrdBuiltinStatus,
+  type IrdStatus,
+  type IrdStatusOption,
+  type IrdStatusValue,
+  type ReturnDocument,
+} from "@/lib/types";
 import { loadPeriodDocuments, type PeriodDocument } from "@/lib/periodDocs";
 import { schedulesSubmitted, schedulesText, type ScheduleSubmission } from "@/lib/submissions";
 import PeriodDialog from "./PeriodDialog";
+import { useReturnLines } from "./useReturnLines";
+import { FIRST_PERIOD, RET_BY, RET_COLS, buildPeriodRows, type PeriodRow, type RetKey } from "@/lib/irdPeriods";
 
 /** Schedule submissions, period documents and filed returns / acknowledgements behind the Schedules column. */
 interface PeriodExtras {
@@ -32,31 +43,11 @@ const PageIcon = () => (
   </svg>
 );
 
-/** First taxable period shown. */
-const FIRST_PERIOD = "2020-01";
 const BUILTIN = Object.keys(IRD_STATUS_LABEL) as IrdBuiltinStatus[];
 /** "" all, "data" with return data, "unset" no status, otherwise a status key. */
 type Filter = string;
 type Order = "updated" | "period";
 
-interface PeriodRow {
-  month: string; // YYYY-MM
-  hasData: boolean;
-  deferred: number | null; // cage 4
-  refund: number | null; // cage 15
-  netRefund: number | null; // refund due less credits and tax payable, i.e. -(cage 18)
-  inputLessPaid: number | null; // 5 + 6 - 8 - 8A + Q
-  disallowedLocal: number | null; // cage 8
-  status: IrdStatusValue | null;
-  voucherDate: string | null;
-  voucherValue: number | null;
-  voucher: ReturnDocument | null;
-  remarks: string | null;
-  /** Last change to the period's status, voucher figures, remarks or voucher file (ISO time), if any. */
-  updatedAt: string | null;
-  /** Item ticks of the period pop-up. */
-  done: Record<string, boolean>;
-}
 
 /** Number -> "1,234,567.89" for the value box; "" for null. */
 const fmtIn = (n: number | null | undefined) => (n == null ? "" : Number(n).toLocaleString("en-LK", { maximumFractionDigits: 2 }));
@@ -75,7 +66,10 @@ type ColKey =
   | "voucher_value"
   | "voucher"
   | "remarks"
-  | "updated";
+  | "updated"
+  | RetKey;
+
+const isRet = (k: ColKey): k is RetKey => RET_BY.has(k as RetKey);
 
 /** Columns in their default order: heading, name in the Columns panel, and the filter box under the heading. */
 const COLS: { key: ColKey; head: string; name: string; num?: boolean; filter: string | null }[] = [
@@ -93,6 +87,7 @@ const COLS: { key: ColKey; head: string; name: string; num?: boolean; filter: st
   { key: "voucher", head: "Credit voucher", name: "Credit voucher", filter: "Credit voucher (yes / no / file name)" },
   { key: "remarks", head: "Remarks", name: "Remarks", filter: "Remarks" },
   { key: "updated", head: "Last updated", name: "Last updated", filter: "Last updated" },
+  ...RET_COLS.map((x) => ({ key: x.key as ColKey, head: x.name, name: x.name, num: true, filter: x.name })),
 ];
 /** Always first and kept in view while the table scrolls sideways. */
 const PINNED: ColKey[] = ["period_code", "taxable_period"];
@@ -269,42 +264,7 @@ export default function IrdStatusView() {
   }, [load]);
 
   // Every period from Jan 2020 to the current month or the latest with data, newest first.
-  const rows = useMemo<PeriodRow[]>(() => {
-    if (!data) return [];
-    const today = new Date().toISOString().slice(0, 7);
-    const latest = [today, ...data.returns.map((r) => monthKey(r.return_month))].sort().pop()!;
-    const by: Record<string, PeriodRow> = {};
-    for (const k of monthsBetween(FIRST_PERIOD, latest))
-      by[k] = { month: k, hasData: false, deferred: null, refund: null, netRefund: null, inputLessPaid: null, disallowedLocal: null, status: null, voucherDate: null, voucherValue: null, voucher: null, remarks: null, updatedAt: null, done: {} };
-    for (const r of data.returns) {
-      const row = by[monthKey(r.return_month)];
-      if (!row) continue;
-      row.hasData = true;
-      row.deferred = +(r.imports_deferred ?? 0) || 0;
-      row.refund = +(r.gross_refund ?? 0) || 0;
-      row.netRefund = -(+(r.net_refund_payable ?? 0) || 0);
-      const n = (v: number | null | undefined) => +(v ?? 0) || 0;
-      row.inputLessPaid = n(r.imports_upfront) + n(r.local_tax) - n(r.disallowed) - n(r.disallowed_suspended) + n(r.monthly_payments);
-      row.disallowedLocal = n(r.disallowed);
-    }
-    for (const s of data.statuses) {
-      const row = by[monthKey(s.return_month)];
-      if (!row) continue;
-      row.status = s.status;
-      row.voucherDate = s.voucher_date;
-      row.voucherValue = s.voucher_value;
-      row.remarks = s.remarks ?? null;
-      row.updatedAt = s.updated_at ?? null;
-      row.done = s.done ?? {};
-    }
-    for (const d of data.vouchers) {
-      const row = by[monthKey(d.return_month)];
-      if (!row) continue;
-      row.voucher = d;
-      if (d.uploaded_at && (!row.updatedAt || d.uploaded_at > row.updatedAt)) row.updatedAt = d.uploaded_at;
-    }
-    return Object.values(by).reverse();
-  }, [data]);
+  const rows = useMemo<PeriodRow[]>(() => buildPeriodRows(data), [data]);
 
   // Built-in statuses, then the company's own in the order they were added.
   const statuses = useMemo(
@@ -324,6 +284,11 @@ export default function IrdStatusView() {
   const [customizing, setCustomizing] = useState(false);
   const visible = useMemo(() => layout.order.filter((k) => !layout.hidden.includes(k)).map((k) => COLS.find((c) => c.key === k)!), [layout]);
   const filterState = useMemo(() => ({ ...cf, columns: visible.map(filterSpec) }), [cf, visible]);
+
+  // The VAT reconciliation lines of each period; the ledger, schedule and registers of every year behind the lines
+  // that compare the return with them load once one of those columns is shown.
+  const needsLedger = useMemo(() => visible.some((c) => isRet(c.key) && RET_BY.get(c.key)?.ledger), [visible]);
+  const { retValue, ledgerLoading, ledger } = useReturnLines(rows, needsLedger);
 
   /** The value a column sorts by: numbers for amounts and counts, text otherwise; null for a blank cell. */
   const sortValue = useCallback(
@@ -358,9 +323,11 @@ export default function IrdStatusView() {
           return r.remarks?.trim() || null;
         case "updated":
           return r.updatedAt;
+        default:
+          return isRet(key) ? retValue(r, key) : null;
       }
     },
-    [statusLabel, extras],
+    [statusLabel, extras, retValue],
   );
 
   /** Heading click: ascending, then descending, then back to the Order choice. */
@@ -419,8 +386,9 @@ export default function IrdStatusView() {
       voucher: x.voucher ? "Yes " + x.voucher.filename : "No",
       remarks: x.remarks,
       updated: dayLabel(x.updatedAt),
+      ...Object.fromEntries(RET_COLS.map((rc) => [rc.key, retValue(x, rc.key)])),
     }));
-  }, [rows, filter, order, from, to, cf.apply, statusLabel, layout.sort, sortValue]);
+  }, [rows, filter, order, from, to, cf.apply, statusLabel, layout.sort, sortValue, retValue]);
 
   /** Tooltip and screen-reader label of a period's page icon. */
   const scheduleTip = (m: string) => {
@@ -699,6 +667,18 @@ export default function IrdStatusView() {
             {dayLabel(r.updatedAt)}
           </td>
         );
+      default: {
+        if (!isRet(k)) return <td key={k} />;
+        const col = RET_BY.get(k)!;
+        const v = retValue(r, k);
+        const extra =
+          col.kind === "t" ? " font-semibold" : col.kind === "d" && v != null ? (agreed(v) ? " diff0" : " diffx") : "";
+        return (
+          <td key={k} className={cls + extra}>
+            {v == null ? (r.hasData && col.ledger && ledgerLoading ? <span className="text-muted">…</span> : "") : col.kind === "pct" ? (v * 100).toFixed(1) + "%" : fmt(v)}
+          </td>
+        );
+      }
     }
   };
 
@@ -722,7 +702,9 @@ export default function IrdStatusView() {
       case "voucher_value":
         return fmt(sum(shown, (r) => r.voucherValue ?? 0));
       default:
-        return null;
+        if (!isRet(k) || RET_BY.get(k)!.kind === "pct") return null;
+        if (RET_BY.get(k)!.ledger && !ledger) return null;
+        return fmt(sum(withData, (r) => retValue(r, k) ?? 0));
     }
   };
 
@@ -840,6 +822,9 @@ export default function IrdStatusView() {
           </button>
         )}
         <ClearFilters state={cf} />
+        <Link className="btn no-underline" href="/vat/ird-status/report" title="Periods by status, up to and after a month, with chosen value columns">
+          Report
+        </Link>
         {isAdmin && (
           <button className="btn" type="button" onClick={() => setManage((m) => !m)}>
             {manage ? "Close status options" : "Status options"}
@@ -860,9 +845,29 @@ export default function IrdStatusView() {
           <div className="note">
             Tick the columns to show and move them up or down to change their order. Period code and Taxable period stay
             first and in view while the table scrolls sideways. Click a column heading to sort by it (again for descending,
-            a third time to go back to the Order choice). Your layout and sort are saved for you in this browser.
+            a third time to go back to the Order choice). Your layout and sort are saved for you in this browser. The
+            columns marked “VAT rec.” are the lines of the VAT reconciliation tab for each period.
           </div>
-          <ul className="m-0 p-0 list-none flex flex-col gap-1 max-w-[460px]">
+          <div className="bar">
+            <button
+              className="btn"
+              type="button"
+              onClick={() => setLayout((l) => ({ ...l, hidden: l.hidden.filter((k) => !isRet(k)) }))}
+            >
+              Show all VAT reconciliation lines
+            </button>
+            <button
+              className="btn"
+              type="button"
+              onClick={() => {
+                for (const x of RET_COLS) cf.setFilter(x.key, "");
+                setLayout((l) => ({ ...l, hidden: [...l.hidden.filter((k) => !isRet(k)), ...RET_COLS.map((x) => x.key as ColKey)] }));
+              }}
+            >
+              Hide all VAT reconciliation lines
+            </button>
+          </div>
+          <ul className="m-0 p-0 list-none flex flex-col gap-1 max-w-[620px]">
             {layout.order.map((k) => {
               const c = COLS.find((x) => x.key === k)!;
               const pinned = PINNED.includes(k);
@@ -879,6 +884,7 @@ export default function IrdStatusView() {
                     />
                     {c.name}
                     {pinned && <span className="text-muted">(pinned)</span>}
+                    {isRet(k) && <span className="text-muted text-[11px]">VAT rec.</span>}
                   </label>
                   {!pinned && (
                     <>
@@ -1002,7 +1008,10 @@ export default function IrdStatusView() {
         The page icon shows the period’s schedule submissions and its attached documents.
         Disallowed local input is cage 8 of the return (disallowable input tax on imports, other purchases and adjustment).
         Click a column heading to sort by it; Columns hides, shows and reorders columns. Period code and Taxable period stay
-        pinned on the left. Your layout is saved for you in this browser.
+        pinned on the left. Your layout is saved for you in this browser. After Last updated come the lines of the VAT
+        reconciliation tab for each period (cages as entered, worked-out totals in bold, differences red unless under one
+        rupee); cages 4, 8, 15 and 18 are the columns above. Lines comparing the return with the ledger, schedule and
+        registers load when shown.
       </div>
     </>
   );
