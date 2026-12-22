@@ -626,7 +626,16 @@ export default function IrdStatusView() {
           <td key={k} className="wrapc text-xs min-w-[200px]">
             {!noComments ? (
               <div className="flex items-start gap-2">
-                <span className="flex-1">{r.remarks ?? <span className="text-muted">—</span>}</span>
+                <span
+                  className="flex-1"
+                  title={
+                    (commentsOf.get(r.month) ?? [])
+                      .map((c) => `${dayLabel(c.created_at)}${c.author_email ? " · " + c.author_email : ""}\n${c.body}`)
+                      .join("\n\n") || r.remarks || undefined
+                  }
+                >
+                  {r.remarks ?? <span className="text-muted">—</span>}
+                </span>
                 {(p.edit || n > 0) && (
                   <button
                     type="button"
@@ -822,7 +831,7 @@ export default function IrdStatusView() {
           </button>
         )}
         <ClearFilters state={cf} />
-        <Link className="btn no-underline" href="/vat/ird-status/report" title="Periods by status, up to and after a month, with chosen value columns">
+        <Link className="btn no-underline" href="/vat/ird-report" title="Periods by status, up to and after a month, with chosen value columns">
           Report
         </Link>
         {isAdmin && (

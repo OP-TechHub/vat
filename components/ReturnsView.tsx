@@ -104,9 +104,8 @@ export default function ReturnsView() {
 
   const Sec = ({ label }: { label: string }) => (
     <tr>
-      <td colSpan={have.length + 1} className="text-[11px] uppercase tracking-[0.05em] text-muted font-semibold pt-3">
-        {label}
-      </td>
+      <td className="pin pinl text-[11px] uppercase tracking-[0.05em] text-muted font-semibold pt-3">{label}</td>
+      <td colSpan={have.length}></td>
     </tr>
   );
   const Line = ({
@@ -121,7 +120,7 @@ export default function ReturnsView() {
     show?: (v: number) => string;
   }) => (
     <tr className={kind === "t" ? "total" : undefined}>
-      <td className="whitespace-normal min-w-[260px]">{label}</td>
+      <td className="pin pinl whitespace-normal">{label}</td>
       {have.map((m) => {
         const v = f(m);
         return (
@@ -152,7 +151,7 @@ export default function ReturnsView() {
       )}
 
       <div className="grid gap-4 items-start grid-cols-1 md:grid-cols-[minmax(0,380px)_minmax(0,1fr)]">
-        <form className="panel" onSubmit={save}>
+        <form className="panel md:max-h-[calc(72vh+52px)] md:overflow-y-auto" onSubmit={save}>
           <h2 className="text-[15px] font-semibold m-0">Return details</h2>
           <div className="bar">
             <label className="field">
@@ -234,7 +233,7 @@ export default function ReturnsView() {
               <table className="tbl">
                 <thead>
                   <tr>
-                    <th>Line</th>
+                    <th className="pin pinl">Line</th>
                     {have.map((m) => (
                       <th key={m} className="num">
                         {mLabel(m)}

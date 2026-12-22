@@ -1,5 +1,6 @@
-import IrdReportView from "@/components/IrdReportView";
+import { redirect } from "next/navigation";
 
-export default function IrdReportPage() {
-  return <IrdReportView />;
+/** The report moved to its own tab. */
+export default function OldIrdReportPage() {
+  redirect("/vat/ird-report");
 }

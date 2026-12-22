@@ -267,6 +267,11 @@ body {
     @apply left-[96px];
     box-shadow: inset -1px 0 0 var(--line), 4px 0 6px -4px rgba(5, 15, 20, 0.18);
   }
+  /* A single frozen first column (VAT reconciliation's Line). */
+  .tbl .pinl {
+    @apply left-0 w-[260px] min-w-[260px] max-w-[260px];
+    box-shadow: inset -1px 0 0 var(--line), 4px 0 6px -4px rgba(5, 15, 20, 0.18);
+  }
   /* Sortable column heading: the whole heading is the button. */
   .sort-head {
     @apply bg-transparent border-0 p-0 m-0 cursor-pointer text-inherit uppercase tracking-[inherit] font-[inherit] text-left whitespace-nowrap hover:text-ink;

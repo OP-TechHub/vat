@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import * as XLSX from "xlsx";
 import { useApp } from "./AppShell";
@@ -28,12 +27,14 @@ const IRD_BY = new Map(IRD_VALUES.map((v) => [v.key, v]));
 const REC_VALUES = RET_COLS.filter((c) => c.kind !== "pct");
 const valueName = (k: string) => IRD_BY.get(k)?.name ?? (isRetKey(k) ? RET_BY.get(k)!.name : k);
 
-type Part = "all" | "upto" | "after";
+/** Periods of a line: all, up to / after the month chosen, or those without a return. */
+type Part = "all" | "upto" | "after" | "noret";
+type ValuePart = Exclude<Part, "noret">;
 
 interface Settings {
   cutoff: string; // YYYY-MM: "Up to" counts periods up to and including it
   values: string[]; // value columns, in order
-  valuePart: Part; // which periods the value columns add up
+  valuePart: ValuePart; // which periods the value columns add up
 }
 const DEFAULT: Settings = { cutoff: "2025-12", values: ["voucher_value", "input_less_paid"], valuePart: "all" };
 
@@ -88,6 +89,8 @@ export default function IrdReportView() {
   const [error, setError] = useState<string | null>(null);
   // Periods whose return is held: Available on Schedule submissions, or a return file attached.
   const [returnHeld, setReturnHeld] = useState<Set<string>>(new Set());
+  // IRD status comments (migration 0028) by month, newest first: shown when hovering over a listed period.
+  const [comments, setComments] = useState<Map<string, { body: string; created_at: string; author_email: string | null }[]>>(new Map());
   const [settings, setSettings] = useSettings(user.id);
   const [pick, setPick] = useState<{ row: string; part: Part } | null>(null);
   const [adding, setAdding] = useState("");
@@ -95,14 +98,25 @@ export default function IrdReportView() {
   const load = useCallback(async () => {
     if (!company) return setData({ returns: [], statuses: [], vouchers: [], options: [] });
     try {
-      const [d, subs, docs, filed] = await Promise.all([
+      const [d, subs, docs, filed, notes] = await Promise.all([
         loadIrdStatus(supabase, company.id),
         loadSubmissions(supabase, company.id).catch(() => [] as ScheduleSubmission[]),
         loadPeriodDocuments(supabase, company.id).catch(() => []),
         fetchAll<ReturnDocument>((a, b) =>
           supabase.from("return_documents").select("*").eq("company_id", company.id).eq("kind", "return").range(a, b),
         ).catch(() => [] as ReturnDocument[]),
+        fetchAll<{ return_month: string; body: string; created_at: string; author_email: string | null }>((a, b) =>
+          supabase
+            .from("ird_status_comments")
+            .select("return_month,body,created_at,author_email")
+            .eq("company_id", company.id)
+            .order("created_at", { ascending: false })
+            .range(a, b),
+        ).catch(() => []),
       ]);
+      const byMonth = new Map<string, { body: string; created_at: string; author_email: string | null }[]>();
+      for (const n of notes) byMonth.set(monthKey(n.return_month), [...(byMonth.get(monthKey(n.return_month)) ?? []), n]);
+      setComments(byMonth);
       const held = new Set<string>();
       for (const f of filed) held.add(monthKey(f.return_month));
       for (const doc of docs) if (doc.item === "ret") held.add(doc.period);
@@ -154,16 +168,25 @@ export default function IrdReportView() {
   );
 
   const { cutoff } = settings;
-  const inPart = (r: PeriodRow, part: Part) => (part === "all" ? true : part === "upto" ? r.month <= cutoff : r.month > cutoff);
-  const periodsOf = (line: ReportRow, part: Part) => rows.filter((r) => line.test(r) && inPart(r, part));
+  // Up to / After count only periods with a return, so that Up to + After + No return available = Total count.
+  // The No return available line itself splits its own periods (all without a return) up to / after the month.
+  const inPart = (r: PeriodRow, part: Part, line?: ReportRow) => {
+    if (part === "all") return true;
+    if (part === "noret") return !hasReturn(r);
+    if (line?.key !== "no_return" && !hasReturn(r)) return false;
+    return part === "upto" ? r.month <= cutoff : r.month > cutoff;
+  };
+  const periodsOf = (line: ReportRow, part: Part) => rows.filter((r) => line.test(r) && inPart(r, part, line));
   const total = (list: PeriodRow[], k: string) => sum(list, (r) => valueOf(r, k) ?? 0);
 
   const cutoffLabel = `Up to ${mLabel(cutoff)}`;
   const afterLabel = `After ${mLabel(cutoff)}`;
-  const partLabel = (p: Part) => (p === "all" ? "Total count" : p === "upto" ? cutoffLabel : afterLabel);
+  const partLabel = (p: Part) =>
+    p === "all" ? "Total count" : p === "noret" ? "No return available" : p === "upto" ? cutoffLabel : afterLabel;
   const valuePartNote = settings.valuePart === "all" ? "" : settings.valuePart === "upto" ? ` (${cutoffLabel.toLowerCase()})` : ` (${afterLabel.toLowerCase()})`;
   const months = useMemo(() => rows.map((r) => r.month), [rows]);
 
+  const noReturn = lines.find((l) => l.key === "no_return");
   const picked = pick ? lines.find((l) => l.key === pick.row) : null;
   const list = picked && pick ? periodsOf(picked, pick.part) : [];
 
@@ -185,10 +208,11 @@ export default function IrdReportView() {
   };
 
   function download() {
-    const head = ["", "Total count", cutoffLabel, afterLabel, ...settings.values.map((k) => valueName(k) + valuePartNote)];
-    const body = lines.map((l) => [
+    const head = ["", "Total count", "No return available", cutoffLabel, afterLabel, ...settings.values.map((k) => valueName(k) + valuePartNote)];
+    const body = [...lines.filter((l) => l.key === "no_return"), ...lines.filter((l) => l.key !== "no_return")].map((l) => [
       l.label,
       periodsOf(l, "all").length,
+      periodsOf(l, "noret").length,
       periodsOf(l, "upto").length,
       periodsOf(l, "after").length,
       ...settings.values.map((k) => total(periodsOf(l, settings.valuePart), k)),
@@ -211,14 +235,21 @@ export default function IrdReportView() {
     downloadWorkbook(wb, `IRD status report ${company?.name ?? ""} ${new Date().toISOString().slice(0, 10)}.xlsx`.replace(/\s+/g, " "));
   }
 
+  /** Hover text of a listed period: its remarks, every comment with who wrote it and when. */
+  const remarksTip = (r: PeriodRow) => {
+    const list = comments.get(r.month) ?? [];
+    if (list.length)
+      return list
+        .map((c) => `${new Date(c.created_at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}${c.author_email ? " · " + c.author_email : ""}\n${c.body}`)
+        .join("\n\n");
+    return r.remarks?.trim() || "";
+  };
+
   const statusOf = (r: PeriodRow) => lines.find((l) => l.key.startsWith("s:") && l.test(r))?.label ?? "Not set";
 
   return (
     <>
       <div className="bar">
-        <Link className="btn no-underline" href="/vat/ird-status">
-          ← IRD status
-        </Link>
         <label className="field">
           Count up to (and including)
           <select
@@ -238,7 +269,7 @@ export default function IrdReportView() {
           <select
             className="control"
             value={settings.valuePart}
-            onChange={(e) => setSettings((s) => ({ ...s, valuePart: e.target.value as Part }))}
+            onChange={(e) => setSettings((s) => ({ ...s, valuePart: e.target.value as ValuePart }))}
           >
             <option value="all">All periods of the line</option>
             <option value="upto">Periods {cutoffLabel.toLowerCase()}</option>
@@ -286,8 +317,26 @@ export default function IrdReportView() {
       <div className="scroll">
         <table className="tbl">
           <thead>
+            {data && noReturn && (
+              <tr className="text-muted [&_td]:bg-line/50" title="Periods whose return is not held (shown apart; also counted in the lines below)">
+                <td className="whitespace-nowrap italic">{noReturn.label}</td>
+                <CountCell line={noReturn} part="all" />
+                <td className="num"></td>
+                <CountCell line={noReturn} part="upto" />
+                <CountCell line={noReturn} part="after" />
+                {settings.values.map((k) => {
+                  const loadingLine = isRetKey(k) && RET_BY.get(k)?.ledger && ledgerLoading;
+                  return (
+                    <td key={k} className="num">
+                      {loadingLine ? "…" : fmt(total(periodsOf(noReturn, settings.valuePart), k))}
+                    </td>
+                  );
+                })}
+              </tr>
+            )}
             <tr>
               <th></th>
+              <th className="num">Count</th>
               <th className="num">Count</th>
               <th className="num">Count</th>
               <th className="num">Count</th>
@@ -300,6 +349,7 @@ export default function IrdReportView() {
             <tr>
               <th></th>
               <th className="num">Total count</th>
+              <th className="num">No return available</th>
               <th className="num bg-[#fff7c2]">{cutoffLabel}</th>
               <th className="num">{afterLabel}</th>
               {settings.values.map((k, i) => (
@@ -340,15 +390,16 @@ export default function IrdReportView() {
           <tbody>
             {!data ? (
               <tr>
-                <td colSpan={4 + settings.values.length} className="note">
+                <td colSpan={5 + settings.values.length} className="note">
                   Loading…
                 </td>
               </tr>
             ) : (
-              lines.map((l) => (
+              lines.filter((l) => l.key !== "no_return").map((l) => (
                 <tr key={l.key} className={l.key === "total" ? "total" : undefined}>
                   <td className="whitespace-nowrap">{l.label}</td>
                   <CountCell line={l} part="all" />
+                  <CountCell line={l} part="noret" />
                   <CountCell line={l} part="upto" />
                   <CountCell line={l} part="after" />
                   {settings.values.map((k) => {
@@ -391,6 +442,7 @@ export default function IrdReportView() {
             onChange={(e) => pick && setPick({ ...pick, part: e.target.value as Part })}
           >
             <option value="all">All</option>
+            <option value="noret">No return available</option>
             <option value="upto">{cutoffLabel}</option>
             <option value="after">{afterLabel}</option>
           </select>
@@ -419,8 +471,17 @@ export default function IrdReportView() {
               </thead>
               <tbody>
                 {list.map((r) => (
-                  <tr key={r.month}>
-                    <td className="font-mono">{periodCode(r.month)}</td>
+                  <tr key={r.month} title={remarksTip(r) ? `Remarks, ${mLabel(r.month)}:\n${remarksTip(r)}` : "No remarks"} className={remarksTip(r) ? "cursor-help" : undefined}>
+                    <td className="font-mono">
+                      {periodCode(r.month)}
+                      {remarksTip(r) && (
+                        <span className="ml-1.5 text-accent" aria-label="Has remarks">
+                          <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true" className="inline -mt-0.5">
+                            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+                          </svg>
+                        </span>
+                      )}
+                    </td>
                     <td className="whitespace-nowrap">{mLabel(r.month)}</td>
                     <td>{statusOf(r)}</td>
                     <td>{hasReturn(r) ? <span className="pill pill-good">Yes</span> : <span className="pill pill-bad">No</span>}</td>
@@ -447,9 +508,11 @@ export default function IrdReportView() {
 
       <div className="note">
         Every taxable period from Jan 2020 is counted once in Total and once in its status line (Not set when it has no
-        status), so the status lines add up to Total. No return available counts periods whose return is not held: not
-        Available on Schedule submissions and no return file attached. “{cutoffLabel}” counts periods up to and including
-        the month chosen (yellow); After counts the rest. Value columns add up the periods of the line (or only those up to /
+        status), so the status lines add up to Total. No return available (the grey line above the headings, and the column
+        beside Total count for each line) counts periods whose return is not held: not Available on Schedule submissions
+        and no return file attached. “{cutoffLabel}” counts the periods with a return up to and
+        including the month chosen (yellow), and After those after it, so Up to + After + No return available = Total count
+        on every line (the grey line splits its own periods up to / after the month). Value columns add up the periods of the line (or only those up to /
         after the month, as chosen); pick any IRD status figure or VAT reconciliation line under Add a column, move it with
         ← and remove it with ×. Click a count, or choose a line below, to list its periods. Your choices are saved for you
         in this browser.

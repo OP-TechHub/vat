@@ -166,6 +166,21 @@ export const TABS: TabDef[] = [
   { key: "tiep_settings_documents", module: "tiep", group: "tiep_settings", href: "/tiep/settings/documents", label: "Documents", actions: ["upload", "edit", "delete"] },
 ];
 
+/**
+ * Pages shown as a tab of their own that hold no data of their own: each is opened with the view permission of
+ * another tab, so it has no row in the Members grid, no permission rows and no change log tab.
+ */
+export interface LinkTab {
+  key: string;
+  module: ModuleKey;
+  href: string;
+  label: string;
+  viewAs: TabKey;
+}
+export const LINK_TABS: LinkTab[] = [
+  { key: "ird_report", module: "vat", href: "/vat/ird-report", label: "IRD status report", viewAs: "ird_status" },
+];
+
 export const ACTION_LABEL: Record<Action, string> = { upload: "Upload", edit: "Edit", delete: "Delete" };
 
 export const NO_ACCESS: Perm = { view: false, upload: false, edit: false, delete: false };
@@ -202,6 +217,7 @@ export function navTabs(m: ModuleKey, perms: PermMap): NavTab[] {
     const g = groupDef(t.group);
     out.push({ key: g.key, href: t.href, label: g.label, base: g.base });
   }
+  for (const l of LINK_TABS) if (l.module === m && perms[l.viewAs].view) out.push({ key: l.key, href: l.href, label: l.label, base: l.href });
   return out;
 }
 
@@ -233,7 +249,8 @@ export function permMap(isAdmin: boolean, rows: TabPermRow[]): PermMap {
 /** The tab a path belongs to, if any (home, Members and unknown paths have none). */
 export function tabOfPath(pathname: string): TabKey | null {
   const t = TABS.find((x) => pathname === x.href || pathname.startsWith(x.href + "/"));
-  return t?.key ?? null;
+  if (t) return t.key;
+  return LINK_TABS.find((x) => pathname === x.href || pathname.startsWith(x.href + "/"))?.viewAs ?? null;
 }
 
 /** The module a path belongs to, if any. */
