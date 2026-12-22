@@ -21,6 +21,11 @@ export interface CusdecResult {
   items: CustomsUploadRow[];
   /** "EX" or "IM" from box 1, or "" when not found. */
   declaration: string;
+  /**
+   * Box 9, Person Responsible for Financial Settlement: its first line (a name), or "". On an H-series local
+   * transfer it is the TIEP holder the goods are bought from.
+   */
+  responsible: string;
   warnings: string[];
 }
 
@@ -446,6 +451,10 @@ export function parseCusdec(raw: TextItem[], direction: ReconDirection, opts: Pa
   const partyLabel = find(items, direction === "export" ? /^8\s*Consignee/i : /^2\s*Exporte/i);
   const party = partyLabel ? (below(items, partyLabel, 45, 2, 235).find((i) => !/^TIN:?$/.test(i.s) && !/^\d{10,}$/.test(i.s))?.s ?? "") : "";
 
+  // Box 9: the first line under the label that is not the TIN.
+  const b9 = find(items, /^9\s*Person\s+Respons/i);
+  const responsible = b9 ? (below(items, b9, 30, 2, 235).find((i) => !/^TIN:?$/i.test(i.s) && !/^\d{10,}$/.test(i.s))?.s ?? "") : "";
+
   const header = { cusdec_no, cusdec_date, cusdec_month: monthKey ? mLabel(monthKey) : null, invoice_no, currency_type, ex_rate, invoice_value, party };
   const amt = (t: TaxLine | undefined) => (t ? t.amount : null);
   const code = (t: TaxLine | undefined) => (t ? t.code : null);
@@ -483,5 +492,5 @@ export function parseCusdec(raw: TextItem[], direction: ReconDirection, opts: Pa
     vat_amount: sumOf((r) => r.vat_amount),
   };
 
-  return { declaration, warnings, row, items: rows };
+  return { declaration, responsible, warnings, row, items: rows };
 }

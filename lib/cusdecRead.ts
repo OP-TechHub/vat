@@ -84,7 +84,7 @@ export function mergeReadings(a: CusdecResult, b: CusdecResult): CusdecResult {
   };
   const warnings = a.warnings.filter((w) => !Object.entries(WARNING_FOR).some(([f, re]) => re.test(w) && !blank(merged[f as keyof CustomsUploadRow])));
   for (const w of b.warnings) if (/far from the statistical value|wrong direction|uploaded as an/i.test(w) && !warnings.includes(w)) warnings.push(w);
-  return { declaration: a.declaration || b.declaration, warnings, row: merged, items };
+  return { declaration: a.declaration || b.declaration, responsible: a.responsible || b.responsible, warnings, row: merged, items };
 }
 
 /** OCR the given pages in both modes and parse each declaration from the merged readings. */

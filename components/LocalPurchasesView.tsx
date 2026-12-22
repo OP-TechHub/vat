@@ -108,19 +108,47 @@ export default function LocalPurchasesView() {
   const [parseError, setParseError] = useState<string | null>(null);
   const [saving, setSaving] = useState<string | null>(null);
 
+  const [reading, setReading] = useState<string | null>(null);
+
   async function onFile(e: ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
+    const files = [...(e.target.files ?? [])];
     e.target.value = "";
-    if (!file) return;
+    if (!files.length) return;
     setParseError(null);
     setPending(null);
+    const held = new Set(rows.map(keyOf));
+    const isPdf = (f: File) => /\.pdf$/i.test(f.name) || f.type === "application/pdf";
     try {
+      // CusDec PDFs (one or more): every item of each declaration becomes a line.
+      if (files.some(isPdf)) {
+        if (!files.every(isPdf)) throw new UploadError("Choose either CusDec PDFs or one listing (Excel / CSV), not both at once.");
+        const { readLocalPurchasePdf } = await import("@/lib/localPurchasePdf");
+        const all: LpRow[] = [];
+        const warnings: string[] = [];
+        for (const [i, file] of files.entries()) {
+          const tag = files.length > 1 ? `${file.name} (${i + 1} of ${files.length}): ` : `${file.name}: `;
+          setReading(tag + "reading…");
+          const res = await readLocalPurchasePdf(new Uint8Array(await file.arrayBuffer()), file.name, (p) => setReading(tag + p.text));
+          all.push(...res.rows);
+          warnings.push(...res.warnings);
+        }
+        // The same entry and item in two files: the last one read is kept.
+        const rowsRead = [...new Map(all.map((r) => [keyOf(r), r])).values()];
+        if (!rowsRead.length) throw new UploadError(warnings.join(" ") || "No CusDec items were found in the PDF.");
+        const parsed: ParsedLp = { sheet: "CusDec PDF", rows: rowsRead, skipped: 0, warnings };
+        const name = files.length === 1 ? files[0].name : `${files.length} PDFs`;
+        setPending({ fileName: name, parsed, existing: rowsRead.filter((r) => held.has(keyOf(r))).length });
+        return;
+      }
+      if (files.length > 1) throw new UploadError("Choose one listing (Excel / CSV) at a time; several files can be uploaded only as CusDec PDFs.");
+      const file = files[0];
       const parsed = parseLocalPurchases(new Uint8Array(await file.arrayBuffer()), file.name);
       if (!parsed.rows.length) throw new UploadError(`No local purchase rows found on sheet “${parsed.sheet}”.`);
-      const held = new Set(rows.map(keyOf));
       setPending({ fileName: file.name, parsed, existing: parsed.rows.filter((r) => held.has(keyOf(r))).length });
     } catch (err) {
-      setParseError(err instanceof UploadError ? err.message : "Could not read the file: " + String(err));
+      setParseError(err instanceof UploadError ? err.message : "Could not read the file: " + (err instanceof Error ? err.message : String(err)));
+    } finally {
+      setReading(null);
     }
   }
 
@@ -192,7 +220,7 @@ export default function LocalPurchasesView() {
     <>
       {p.upload && (
         <div className="panel">
-          <h2 className="text-[15px] font-semibold m-0">Upload local purchase listing</h2>
+          <h2 className="text-[15px] font-semibold m-0">Upload local purchases</h2>
           <div className="note">
             The listing of duty-suspended goods bought locally from another TIEP holder (H-series entries, e.g. “H 4069”),
             Excel or CSV, one row per item. Columns are found by their headings: Entry No and Quantity are needed; the
@@ -200,15 +228,34 @@ export default function LocalPurchasesView() {
             balance, liability) are read when present. Rows already held (same entry, invoice and item no.) are updated.
             Every row shows in TIEP › Import Register with Line ID “Local”, due on its expiry date.
           </div>
+          <div className="note">
+            Or upload the <b>H-series CusDec PDFs</b> themselves (one or several): each item becomes a line with the entry
+            no. and date from the customs reference, the supplier from box 9, HS code, description, UOM and quantity, the
+            value (statistical value, LKR) and the duty suspended (CID, PAL and SSCL: tax base × rate, as nothing is paid on
+            a local transfer). Scanned PDFs are read by OCR. Expiry, group and sub group are left blank (the TIEP register
+            works out the due date and guesses the group from the HS code); check the lines before saving.
+          </div>
           <div className="bar">
             <label className="field">
-              File (.xlsx, .xls, .csv)
-              <input className="control" type="file" accept=".xlsx,.xls,.csv" onChange={onFile} disabled={!!saving} />
+              File (.xlsx, .xls, .csv, or CusDec .pdf)
+              <input
+                className="control"
+                type="file"
+                accept=".xlsx,.xls,.csv,.pdf,application/pdf"
+                multiple
+                onChange={onFile}
+                disabled={!!saving || !!reading}
+              />
             </label>
             <button className="btn" type="button" onClick={() => downloadWorkbook(lpTemplateWorkbook(), "Local purchases template.xlsx")}>
               Template
             </button>
           </div>
+          {reading && (
+            <div className="msg" role="status">
+              {reading}
+            </div>
+          )}
           {parseError && <div className="msg msg-err">{parseError}</div>}
           {pending && (
             <PendingSummary
@@ -395,7 +442,7 @@ function PendingSummary({
   return (
     <div className="flex flex-col gap-2">
       <div className="msg" role="status">
-        <b>{pending.fileName}</b> (sheet “{parsed.sheet}”): {entries} entr{entries === 1 ? "y" : "ies"}, {parsed.rows.length} line
+        <b>{pending.fileName}</b> ({parsed.sheet === "CusDec PDF" ? "CusDec PDF" : `sheet “${parsed.sheet}”`}): {entries} entr{entries === 1 ? "y" : "ies"}, {parsed.rows.length} line
         {parsed.rows.length === 1 ? "" : "s"}
         {dates.length ? `, ${dates[0]} to ${dates[dates.length - 1]}` : ""}. Qty{" "}
         <span className="font-mono">{fmt(sum(parsed.rows, (r) => r.quantity))}</span>, duty suspended LKR{" "}
@@ -417,8 +464,11 @@ function PendingSummary({
               <th>Date</th>
               <th>Invoice</th>
               <th className="num">Item</th>
+              <th>Supplier</th>
+              <th>HS code</th>
               <th>Description</th>
               <th className="num">Qty</th>
+              <th className="num">Value (LKR)</th>
               <th className="num">Duty suspended</th>
               <th>Expiry</th>
             </tr>
@@ -430,15 +480,20 @@ function PendingSummary({
                 <td>{r.entry_date ?? "—"}</td>
                 <td className="font-mono">{r.invoice_no || "—"}</td>
                 <td className="num">{r.item_no}</td>
+                <td className="whitespace-normal min-w-[160px]">{r.supplier ?? ""}</td>
+                <td className="font-mono">{r.hs_code ?? ""}</td>
                 <td className="whitespace-normal min-w-[200px]">{r.description ?? ""}</td>
-                <td className="num">{fmt(r.quantity)}</td>
+                <td className="num">
+                  {fmt(r.quantity)} {r.uom ?? ""}
+                </td>
+                <td className="num">{fmt(r.value_lkr)}</td>
                 <td className="num">{fmt(r.duty_suspended)}</td>
                 <td>{r.ex_date ?? "—"}</td>
               </tr>
             ))}
             {parsed.rows.length > 50 && (
               <tr>
-                <td colSpan={8} className="note">
+                <td colSpan={11} className="note">
                   … and {parsed.rows.length - 50} more.
                 </td>
               </tr>
