@@ -49,6 +49,12 @@ export default function TiepInvoicesView({ type }: { type: "Export" | "Local" })
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [mud, setMud] = useState<MudSubject | null>(null);
+  const [mudStart, setMudStart] = useState<"edit" | "writeoff">("edit");
+  /** Opens the MUD pop-up; "writeoff" goes straight to Record customs cancellation. */
+  const openMud = (subject: MudSubject, start: "edit" | "writeoff" = "edit") => {
+    setMudStart(start);
+    setMud(subject);
+  };
   const [eno, setEno] = useState<TiepInvoice | null>(null);
   const [cfgOpen, setCfgOpen] = useState(false);
   const [grouping, setGrouping] = useState(false);
@@ -225,15 +231,23 @@ export default function TiepInvoicesView({ type }: { type: "Export" | "Local" })
       </button>
     );
     if (v.status === "void") return <span className="text-muted">No TIEP cancellation · credit memo {v.inv.void_ref}</span>;
-    if (v.group) return <>{btn("Group MUD", false, () => setMud(subjectOfGroup(groups.find((g) => g.mud.id === v.group!.id)!)))}<div className="text-[11px] text-muted">in {v.group.group_name}</div></>;
+    if (v.group) return <>{btn("Group MUD", false, () => openMud(subjectOfGroup(groups.find((g) => g.mud.id === v.group!.id)!)))}<div className="text-[11px] text-muted">in {v.group.group_name}</div></>;
     if (v.ext?.cancelled_via) return <span className="text-muted">✓ Cancelled in the TIEP logbook</span>;
-    if (v.status === "cancelled") return <>{btn("View MUD", false, () => setMud(subjectOfInvoice(v)))}<div className="text-[11px] text-muted">✓ Cancellation completed</div></>;
+    if (v.status === "cancelled") return <>{btn("View MUD", false, () => openMud(subjectOfInvoice(v)))}<div className="text-[11px] text-muted">✓ Cancellation completed</div></>;
     if (v.status === "mud")
       return (
         <>
-          {btn("View MUD", false, () => setMud(subjectOfInvoice(v)))}
+          {btn("View MUD", false, () => openMud(subjectOfInvoice(v)))}
+          {p.edit && (
+            <span className="ml-1">{btn("Record cancellation", !!v.mud?.docs.mudSigned, () => openMud(subjectOfInvoice(v), "writeoff"))}</span>
+          )}
           <div className="text-[11px] text-muted">
-            Next: {v.mud?.docs.writeoff ? "record the write-off figures" : v.mud?.docs.mudSigned ? "attach the TIEP write-off note" : "submit the MUD, attach the signed copy"}
+            Next:{" "}
+            {v.mud?.docs.writeoff
+              ? "Record cancellation: enter the write-off note date and figures"
+              : v.mud?.docs.mudSigned
+                ? "when customs cancels, Record cancellation with the TIEP write-off note"
+                : "print the MUD form, submit it, attach the signed copy under Submitted MUD"}
           </div>
         </>
       );
@@ -249,7 +263,7 @@ export default function TiepInvoicesView({ type }: { type: "Export" | "Local" })
     if (type === "Local") return <><span className="chip chip-open">Not in a MUD yet</span><div className="text-[11px] text-muted">Tick ☐ and use Group into one MUD</div></>;
     return (
       <>
-        {btn("Prepare MUD", true, () => setMud(subjectOfInvoice(v)))}
+        {btn("Prepare MUD", true, () => openMud(subjectOfInvoice(v)))}
         {proposals.prioRank.has(v.inv.id) && (
           <span className="chip chip-open ml-1" title="Allocated FIFO before the other MUDs pending confirmation">
             ⚑ Priority {proposals.prioRank.get(v.inv.id)}
@@ -328,8 +342,8 @@ export default function TiepInvoicesView({ type }: { type: "Export" | "Local" })
           type === "Export" ? "Upload the invoice in Registers (and its commercial invoice / packing list PDF above)" : "Upload the local sales list in Registers",
           type === "Export" ? "Attach the customs entry and enter the export E no." : "Tick the invoices to cancel together and Group into one MUD",
           "Prepare MUD: review the FIFO entries, change if needed, Save MUD",
-          "Print the MUD form and submit it to customs; attach the signed copy",
-          "Attach the TIEP write-off note and record the cancellation",
+          "Print the MUD form (View MUD › View MUD form), submit it to customs; attach the signed copy under Submitted MUD",
+          "When customs cancels: Record cancellation (on a saved MUD's row): write-off note date, figures and the note",
         ].map((x, i) => (
           <div key={i} className="flex-1 min-w-[180px] flex gap-2 items-start border border-line rounded-lg px-2.5 py-2">
             <b className="flex-none w-5 h-5 rounded-full bg-accent text-accent-ink text-[12px] grid place-items-center">{i + 1}</b>
@@ -385,9 +399,14 @@ export default function TiepInvoicesView({ type }: { type: "Export" | "Local" })
                       <StatusChip status={g.status} />
                     </td>
                     <td>
-                      <button className={"btn py-0.5 px-2.5 text-[12px]" + (g.status === "calculated" ? " btn-primary" : "")} type="button" onClick={() => setMud(subjectOfGroup(g))}>
+                      <button className={"btn py-0.5 px-2.5 text-[12px]" + (g.status === "calculated" ? " btn-primary" : "")} type="button" onClick={() => openMud(subjectOfGroup(g))}>
                         {g.status === "calculated" ? "Prepare MUD" : "View MUD"}
                       </button>
+                      {g.status === "mud" && p.edit && (
+                        <button className="btn py-0.5 px-2 text-[12px] ml-1" type="button" onClick={() => openMud(subjectOfGroup(g), "writeoff")}>
+                          Record cancellation
+                        </button>
+                      )}
                       {g.status === "calculated" && p.edit && (
                         <button className="btn py-0.5 px-2 text-[12px] ml-1" type="button" onClick={() => void ungroup(g)}>
                           Ungroup
@@ -567,7 +586,7 @@ export default function TiepInvoicesView({ type }: { type: "Export" | "Local" })
         by credit memo are left out.
       </p>
 
-      {mud && <MudDialog subject={mud} onClose={() => setMud(null)} />}
+      {mud && <MudDialog subject={mud} start={mudStart} onClose={() => setMud(null)} />}
       {eno && <ExportEDialog v={eno} onClose={() => setEno(null)} />}
       {cfgOpen && <MudConfigDialog onClose={() => setCfgOpen(false)} />}
       {grouping && (

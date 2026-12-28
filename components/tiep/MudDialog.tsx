@@ -84,7 +84,8 @@ const ordinal = (n: number) => n + (n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th
 const stamp = (iso: string) =>
   new Date(iso).toLocaleString("en-GB", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
 
-export default function MudDialog({ subject: s, onClose }: { subject: MudSubject; onClose: () => void }) {
+/** `start="writeoff"` opens straight on Record customs cancellation (a saved MUD only). */
+export default function MudDialog({ subject: s, onClose, start = "edit" }: { subject: MudSubject; onClose: () => void; start?: "edit" | "writeoff" }) {
   const { supabase, company, user, flash } = useApp();
   const { lines, lineOf, cancels, standards, skus, proposals, mudConfig, perm, reload } = useTiep();
   const canEdit = (s.type === "Local" ? perm.local : perm.exports).edit;
@@ -128,7 +129,7 @@ export default function MudDialog({ subject: s, onClose }: { subject: MudSubject
   const [busy, setBusy] = useState(false);
   const [confirmLate, setConfirmLate] = useState(false);
   const [confirmShort, setConfirmShort] = useState(false);
-  const [view, setView] = useState<"edit" | "form" | "writeoff">("edit");
+  const [view, setView] = useState<"edit" | "form" | "writeoff">(start === "writeoff" && s.mud?.status === "saved" ? "writeoff" : "edit");
   const [msg, setMsg] = useState<string | null>(null);
   const mudIdRef = useRef<string | null>(s.mud?.id ?? null);
   const editable = canEdit && !locked;
