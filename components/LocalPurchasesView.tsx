@@ -18,6 +18,7 @@ import {
 } from "@/lib/localPurchases";
 import { FEED_TYPES, GROUPS } from "@/lib/tiep/model";
 import * as XLSX from "xlsx";
+import type { LpMerged } from "@/lib/localPurchasePdf";
 
 /** Rows per upsert call. */
 const CHUNK = 200;
@@ -28,7 +29,21 @@ interface Pending {
   fileName: string;
   parsed: ParsedLp;
   existing: number;
+  /** CusDec PDFs: each line read, matched to the held line it fills in. */
+  merged?: LpMerged[];
 }
+
+const FIELD_LABEL: Record<string, string> = {
+  entry_date: "Date",
+  invoice_no: "Invoice no",
+  supplier: "Supplier",
+  hs_code: "HS code",
+  description: "Description",
+  uom: "UOM",
+  quantity: "Qty",
+  value_lkr: "Value (LKR)",
+  duty_suspended: "Duty suspended",
+};
 
 const blank: LpRow = {
   entry_no: "",
@@ -122,7 +137,7 @@ export default function LocalPurchasesView() {
       // CusDec PDFs (one or more): every item of each declaration becomes a line.
       if (files.some(isPdf)) {
         if (!files.every(isPdf)) throw new UploadError("Choose either CusDec PDFs or one listing (Excel / CSV), not both at once.");
-        const { readLocalPurchasePdf } = await import("@/lib/localPurchasePdf");
+        const { readLocalPurchasePdf, mergePdfRows } = await import("@/lib/localPurchasePdf");
         const all: LpRow[] = [];
         const warnings: string[] = [];
         for (const [i, file] of files.entries()) {
@@ -135,9 +150,11 @@ export default function LocalPurchasesView() {
         // The same entry and item in two files: the last one read is kept.
         const rowsRead = [...new Map(all.map((r) => [keyOf(r), r])).values()];
         if (!rowsRead.length) throw new UploadError(warnings.join(" ") || "No CusDec items were found in the PDF.");
-        const parsed: ParsedLp = { sheet: "CusDec PDF", rows: rowsRead, skipped: 0, warnings };
+        // A line already held (from the listing) is filled in from the PDF, not added again.
+        const merged = mergePdfRows(rowsRead, rows);
+        const parsed: ParsedLp = { sheet: "CusDec PDF", rows: merged.map((m) => m.row), skipped: 0, warnings };
         const name = files.length === 1 ? files[0].name : `${files.length} PDFs`;
-        setPending({ fileName: name, parsed, existing: rowsRead.filter((r) => held.has(keyOf(r))).length });
+        setPending({ fileName: name, parsed, existing: merged.filter((m) => m.heldId).length, merged });
         return;
       }
       if (files.length > 1) throw new UploadError("Choose one listing (Excel / CSV) at a time; several files can be uploaded only as CusDec PDFs.");
@@ -157,6 +174,18 @@ export default function LocalPurchasesView() {
     const all = pending.parsed.rows;
     const now = new Date().toISOString();
     try {
+      // Held lines with no invoice no. take the PDF's: re-keyed with their TIEP links first (migration 0043).
+      const rekeys = (pending.merged ?? []).flatMap((m) => (m.rekey ? [m.rekey] : []));
+      for (const [i, k] of rekeys.entries()) {
+        setSaving(`Filling in invoice no. ${i + 1} of ${rekeys.length}…`);
+        const { error } = await supabase.rpc("rekey_local_purchase", { p_id: k.id, p_invoice: k.invoice });
+        if (error)
+          throw new Error(
+            /rekey_local_purchase|schema cache|does not exist/i.test(error.message)
+              ? "Run supabase/migrations/0043_local_purchase_rekey.sql in the Supabase SQL Editor first."
+              : error.message,
+          );
+      }
       for (let i = 0; i < all.length; i += CHUNK) {
         setSaving(`Saving ${Math.min(i + CHUNK, all.length)} of ${all.length}…`);
         const { error } = await supabase.from("local_purchases").upsert(
@@ -233,7 +262,10 @@ export default function LocalPurchasesView() {
             no. and date from the customs reference, the supplier from box 9, HS code, description, UOM and quantity, the
             value (statistical value, LKR) and the duty suspended (CID, PAL and SSCL: tax base × rate, as nothing is paid on
             a local transfer). Scanned PDFs are read by OCR. Expiry, group and sub group are left blank (the TIEP register
-            works out the due date and guesses the group from the HS code); check the lines before saving.
+            works out the due date and guesses the group from the HS code); check the lines before saving. A line already held
+            (same entry and item no., e.g. from the listing) is <b>filled in</b> from the PDF rather than added again: its
+            invoice no., supplier, HS code, description, quantity, value and duty suspended are taken from the CusDec, and
+            its group, sub group, expiry, balance and remarks are kept. The preview lists every value that changes.
           </div>
           <div className="bar">
             <label className="field">
@@ -456,6 +488,33 @@ function PendingSummary({
         </div>
       ))}
       {blocked && <div className="msg msg-err">Updating lines already held needs edit permission on this tab.</div>}
+      {pending.merged && pending.merged.some((m) => m.heldId) && (
+        <div className="msg">
+          <b>Lines already held, filled in from the CusDec</b> (group, sub group, expiry, balance and remarks are kept):
+          <ul className="m-0 mt-1 pl-5">
+            {pending.merged
+              .filter((m) => m.heldId)
+              .slice(0, 50)
+              .map((m) => (
+                <li key={keyOf(m.row)}>
+                  <span className="font-mono">
+                    {m.row.entry_no} item {m.row.item_no}
+                  </span>
+                  :{" "}
+                  {m.changes.length
+                    ? m.changes.map((c, i) => (
+                        <span key={c.field}>
+                          {i ? "; " : ""}
+                          {FIELD_LABEL[c.field]} {c.from == null || c.from === "" ? <i>blank</i> : <span className="line-through text-muted">{typeof c.from === "number" ? fmt(c.from) : c.from}</span>} →{" "}
+                          <b>{typeof c.to === "number" ? fmt(c.to) : c.to}</b>
+                        </span>
+                      ))
+                    : "no changes"}
+                </li>
+              ))}
+          </ul>
+        </div>
+      )}
       <div className="scroll max-h-[260px]">
         <table className="tbl">
           <thead>
