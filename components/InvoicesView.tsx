@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import { useApp } from "./AppShell";
 import UploadPanel from "./UploadPanel";
-import { DocActions, DocHeading } from "./DocActions";
+import { DocActions, IconLegend, docIcons } from "./DocActions";
 import { ClearFilters, FilterRow, useColumnFilters, type ColumnSpec } from "./ColumnFilters";
 import { fmt, mLabel, monthKey, monthStart, sum } from "@/lib/format";
 import { reloadInvoice } from "@/lib/data";
@@ -35,6 +35,62 @@ type OrigFilter = "" | "y" | "n" | "b";
 const claimValue = (r: Invoice) =>
   r.manual_not_claimed ? "none" : r.manual_claim_month ? monthKey(r.manual_claim_month) : "";
 
+/** What the filter boxes match against, per column. */
+const cellValues = (x: Invoice) => ({
+  invoice_no: x.invoice_no,
+  posting_date: x.posting_date,
+  user_id: x.user_id ?? "",
+  vendor_name: x.vendor_name,
+  external_doc_no: x.external_doc_no,
+  description: x.description,
+  amount_lcy: x.amount_lcy,
+  original_invoice: x.original_invoice ?? "Not marked",
+  invoice_doc: x.doc_path ? "Held " + (x.doc_name ?? "") : "None",
+  status: x.claim_status === "Claimed" ? "Claimed" : "Not claimed",
+  claimed_month:
+    claimValue(x) === "none"
+      ? "Not claimed (manual)"
+      : claimValue(x)
+        ? mLabel(claimValue(x)) + " (manual)"
+        : x.auto_claim_month
+          ? "Auto: " + mLabel(monthKey(x.auto_claim_month))
+          : "Auto: none",
+});
+
+type SortKey = keyof ReturnType<typeof cellValues>;
+type Sort = { key: SortKey; dir: 1 | -1 } | null;
+
+/** What a column sorts by: dates and months by date, amounts as numbers; null (blank) sorts last either way. */
+function sortValue(x: Invoice, key: SortKey): string | number | null {
+  switch (key) {
+    case "amount_lcy":
+      return x.amount_lcy;
+    case "claimed_month":
+      return x.claim_month ? monthKey(x.claim_month) : null;
+    case "original_invoice":
+      return x.original_invoice ?? null;
+    case "invoice_doc":
+      return x.doc_path ? (x.doc_name ?? "") : null;
+    case "status":
+      return x.claim_status;
+    default: {
+      const v = cellValues(x)[key];
+      return v == null || String(v).trim() === "" ? null : String(v);
+    }
+  }
+}
+
+const textOrder = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
+function compareBy(key: SortKey, dir: 1 | -1) {
+  return (a: Invoice, b: Invoice) => {
+    const x = sortValue(a, key);
+    const y = sortValue(b, key);
+    if (x == null || y == null) return x == null && y == null ? 0 : x == null ? 1 : -1;
+    const c = typeof x === "number" && typeof y === "number" ? x - y : textOrder.compare(String(x), String(y));
+    return c * dir || textOrder.compare(a.invoice_no, b.invoice_no);
+  };
+}
+
 export default function InvoicesView() {
   const { supabase, company, months, yearInvoices, loading, perm, user, patchInvoice, flash } = useApp();
   const p = perm("invoices");
@@ -48,6 +104,7 @@ export default function InvoicesView() {
   const [upMonth, setUpMonth] = useState(months[0]);
   const [busyId, setBusyId] = useState<string | null>(null);
   const cf = useColumnFilters(COLUMNS);
+  const [sort, setSort] = useState<Sort>(null);
   useEffect(() => setPage(0), [cf.filters]);
 
   // Reset filters when the tax year or company changes.
@@ -72,27 +129,29 @@ export default function InvoicesView() {
           .toLowerCase()
           .includes(s),
       );
-    return cf.apply(r, (x) => ({
-      invoice_no: x.invoice_no,
-      posting_date: x.posting_date,
-      user_id: x.user_id ?? "",
-      vendor_name: x.vendor_name,
-      external_doc_no: x.external_doc_no,
-      description: x.description,
-      amount_lcy: x.amount_lcy,
-      original_invoice: x.original_invoice ?? "Not marked",
-      invoice_doc: x.doc_path ? "Held " + (x.doc_name ?? "") : "None",
-      status: x.claim_status === "Claimed" ? "Claimed" : "Not claimed",
-      claimed_month:
-        claimValue(x) === "none"
-          ? "Not claimed (manual)"
-          : claimValue(x)
-            ? mLabel(claimValue(x)) + " (manual)"
-            : x.auto_claim_month
-              ? "Auto: " + mLabel(monthKey(x.auto_claim_month))
-              : "Auto: none",
-    }));
-  }, [data.invoices, fMonth, fStatus, fOrig, q, cf.apply]);
+    r = cf.apply(r, cellValues);
+    return sort ? [...r].sort(compareBy(sort.key, sort.dir)) : r;
+  }, [data.invoices, fMonth, fStatus, fOrig, q, cf.apply, sort]);
+
+  // A heading click sorts ascending, again descending, a third time back to the order held.
+  const toggleSort = (key: SortKey) => {
+    setSort((s) => (s?.key !== key ? { key, dir: 1 } : s.dir === 1 ? { key, dir: -1 } : null));
+    setPage(0);
+  };
+  const SortHead = ({ k, children, className, extra }: { k: SortKey; children: ReactNode; className?: string; extra?: ReactNode }) => {
+    const on = sort?.key === k ? sort.dir : 0;
+    return (
+      <th className={className} aria-sort={on === 1 ? "ascending" : on === -1 ? "descending" : undefined}>
+        <button type="button" className="sort-head" title="Sort by this column; click again to reverse, a third time to clear" onClick={() => toggleSort(k)}>
+          {children}
+          <span aria-hidden="true" className={on ? "" : "opacity-30"}>
+            {on === 1 ? " ▲" : on === -1 ? " ▼" : " ↕"}
+          </span>
+        </button>
+        {extra}
+      </th>
+    );
+  };
 
   const total = useMemo(() => sum(rows, (r) => r.amount_lcy), [rows]);
   const pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
@@ -285,17 +344,21 @@ export default function InvoicesView() {
         <table className="tbl">
           <thead>
             <tr>
-              <th>Invoice no.</th>
-              <th>Posting date</th>
-              <th>User ID</th>
-              <th>Vendor</th>
-              <th>External doc. no.</th>
-              <th>Description</th>
-              <th className="num">Amount (LCY)</th>
-              <th>Original VAT invoice</th>
-              <th>Status</th>
-              <th>Claimed month</th>
-              <DocHeading title="Invoice document" perm={p} />
+              <SortHead k="invoice_no">Invoice no.</SortHead>
+              <SortHead k="posting_date">Posting date</SortHead>
+              <SortHead k="user_id">User ID</SortHead>
+              <SortHead k="vendor_name">Vendor</SortHead>
+              <SortHead k="external_doc_no">External doc. no.</SortHead>
+              <SortHead k="description">Description</SortHead>
+              <SortHead k="amount_lcy" className="num">
+                Amount (LCY)
+              </SortHead>
+              <SortHead k="original_invoice">Original VAT invoice</SortHead>
+              <SortHead k="status">Status</SortHead>
+              <SortHead k="claimed_month">Claimed month</SortHead>
+              <SortHead k="invoice_doc" extra={<IconLegend icons={docIcons(p)} />}>
+                Invoice document
+              </SortHead>
             </tr>
             <FilterRow state={cf} />
           </thead>

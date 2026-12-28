@@ -136,3 +136,12 @@ describe("Data & uploads tab", () => {
     expect(navTabs("vat", member(["summary"])).map((t) => t.key)).not.toContain("data_uploads");
   });
 });
+
+describe("Dashboard tab", () => {
+  it("comes first in the VAT bar and opens with view on the Invoice listing", () => {
+    const perms = permMap(false, [{ tab: "invoices", can_upload: false, can_edit: false, can_delete: false }]);
+    expect(navTabs("vat", perms).map((t) => t.key)).toEqual(["dashboard", "invoices", "data_uploads"]);
+    expect(tabOfPath("/vat/dashboard")).toBe("invoices");
+    expect(navTabs("vat", permMap(false, [{ tab: "schedule", can_upload: false, can_edit: false, can_delete: false }])).map((t) => t.key)).not.toContain("dashboard");
+  });
+});

@@ -66,6 +66,10 @@ After sign-in the top level is **Registers | VAT | TIEP**; each opens its own ta
 
 ## Screens
 1. **Sign in**, then a company switcher (only companies the user belongs to) and a tax-year selector (e.g. 2026/27 = Apr 2026 to Mar 2027).
+1a. **Dashboard** (the first VAT tab, `/vat/dashboard`, `components/DashboardView.tsx`, `lib/dashboard.ts`; a link tab opened with view on Invoice listing; from the “VAT Invoice Tracker – Dashboard” workbook): two horizontal stacked bar charts on the live ledger invoices (`invoice_claim_status`), for the period chosen under **Settings** (a dialog, Apply / Cancel; kept per user in the browser, `vat.dashboard.<user>`): View by Calendar year / Financial year / Month, Year (years with invoices, the current year), Month (Month view), FY starts in (default Apr; the year is the one the FY starts in), and “show the whole period as a single bar” for the second chart. The period label (“Oct 2026”, “CY 2026”, “FY Apr 2026 – Mar 2027”) and its dates head the page.
+   - **Monthly claim status**: one bar per month of the period, earliest at the top: Already claimed (blue #5B7A99), Not claimed with the original invoice available (Original VAT invoice Yes, green #1B9E77) and not available (No, red #D64545), thin dark outline, labels in k hidden under 100k (shown at any size in Month view, when they fit). Title “<period>: Total invoices = LKR X | Claimed = LKR Y | Not claimed = LKR Z”.
+   - **Not claimed invoices by user**: the not-claimed invoices of the period, one bar per User ID (largest first, “(No user ID)” last), located (green) vs not located (red), thick outline, full values hidden under 10,000. Title “Total LKR value of the Not claimed (<period>) = LKR <total>”.
+   - Not-claimed invoices whose original invoice is not marked Yes or No show as a hatched grey part (only when there are some) with a note. Each chart has a legend, a hover tooltip per part (value and share of the bar) and Show table (the workbook’s table: per row each part, total not claimed, and for the first chart total invoices and % claimed, with a total row). The invoices are read again when the period changes, every minute while the page is visible, when the window regains focus and whenever the app reloads its data. With the workbook’s Data sheet the figures match its Dashboard sheet and the Oct 2026 acceptance test (`tests/dashboard.test.ts`).
 2. **Summary**
    - Tiles: ledger input VAT, claimed, not claimed, unclaimed with original invoice held (amount and count each).
    - Month-wise by posting date: invoices, total, claimed count/amount, unclaimed count/amount, originals held.
@@ -73,7 +77,8 @@ After sign-in the top level is **Registers | VAT | TIEP**; each opens its own ta
    - Matrix: posting month by claimed month, with Not claimed and Total columns.
 3. **Invoice listing**
    - Table: invoice no., posting date, user ID (the Business Central user who posted it, from the upload; migration 0042), vendor, external doc. no., description, amount, original VAT invoice (Yes / No / not marked, editable inline), status pill, claimed month (Auto / manual month / manual not claimed, editable inline).
-   - Filters: posting month, status, original invoice, text search. Count and total of the filtered rows.
+   - Filters: posting month, status, original invoice, text search (invoice no., user ID, vendor, document no., description). Count and total of the filtered rows.
+   - Every column heading sorts (click: ascending, again: descending, a third time: back to the order held); dates and claimed month sort by date, amounts as numbers, invoice numbers in number order; blanks last either way; ties by invoice no. The sort applies to all filtered rows before paging.
    - Upload a month: pick month + file, show a preview (rows found, total, rows skipped, rows that will be replaced), then confirm. Only rows posted in the chosen month are taken. Duplicate invoice numbers in a file are summed. Original-invoice marks and overrides survive a re-upload.
    - Download template button beside the file chooser.
 4. **IRD input schedule**

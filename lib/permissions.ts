@@ -177,8 +177,11 @@ export interface LinkTab {
   href: string;
   label: string;
   viewAs: TabKey | readonly TabKey[];
+  /** Shown first in the module bar instead of last. */
+  first?: boolean;
 }
 export const LINK_TABS: LinkTab[] = [
+  { key: "dashboard", module: "vat", href: "/vat/dashboard", label: "Dashboard", viewAs: "invoices", first: true },
   { key: "ird_report", module: "vat", href: "/vat/ird-report", label: "IRD status report", viewAs: "ird_status" },
   {
     key: "data_uploads",
@@ -232,8 +235,11 @@ export function navTabs(m: ModuleKey, perms: PermMap): NavTab[] {
     const g = groupDef(t.group);
     out.push({ key: g.key, href: t.href, label: g.label, base: g.base });
   }
-  for (const l of LINK_TABS) if (l.module === m && canOpenLink(l, perms)) out.push({ key: l.key, href: l.href, label: l.label, base: l.href });
-  return out;
+  const links = LINK_TABS.filter((l) => l.module === m && canOpenLink(l, perms)).map((l) => ({
+    tab: { key: l.key, href: l.href, label: l.label, base: l.href },
+    first: !!l.first,
+  }));
+  return [...links.filter((l) => l.first).map((l) => l.tab), ...out, ...links.filter((l) => !l.first).map((l) => l.tab)];
 }
 
 /** Sub-tabs of a group the user may view, in order. */
