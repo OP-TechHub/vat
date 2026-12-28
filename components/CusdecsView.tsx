@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useApp } from "./AppShell";
+import CusdecListingUpload from "./CusdecListingUpload";
 import CellInput, { EditSwitch, parseCellNumber } from "./CellInput";
 import { ClearFilters, FilterRow, useColumnFilters, type ColumnSpec } from "./ColumnFilters";
 import { Modal } from "./tiep/ui";
@@ -13,12 +14,10 @@ import {
   fyOf,
   listingWorkbook,
   loadListing,
-  parseListing,
   periodOf,
   reportDate,
   type CusdecRow,
   type Direction,
-  type ParsedListing,
 } from "@/lib/cusdecListing";
 
 /** Amount with thousands separators and the given decimals. */
@@ -85,9 +84,6 @@ const valueOf = (r: CusdecRow, c: Col): string | number | boolean | null => {
   if (c.key === "available") return availLabel(r.direction, r.available);
   return r[c.field!] as string | number | null;
 };
-const keyOf = (r: { office: string; series: string; cusdec_no: string; cusdec_date: string }) =>
-  [r.office, r.series, r.cusdec_no, r.cusdec_date].join("|");
-
 const DIR_KEY = "vat.cusdecs.direction";
 
 interface Draft {
@@ -143,12 +139,6 @@ export default function CusdecsView() {
     window.localStorage.setItem(DIR_KEY, d);
   };
 
-  // Upload: the parsed report waiting for Save.
-  const fileRef = useRef<HTMLInputElement>(null);
-  const [pending, setPending] = useState<ParsedListing | null>(null);
-  const [parseError, setParseError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-
   // Add a CusDec.
   const [draft, setDraft] = useState<Draft | null>(null);
 
@@ -169,7 +159,6 @@ export default function CusdecsView() {
 
   useEffect(() => {
     setRows(null);
-    setPending(null);
     void load();
   }, [load]);
 
@@ -248,60 +237,6 @@ export default function CusdecsView() {
     await load();
   }
 
-  function onFile(e: ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setParseError(null);
-    setPending(null);
-    const rd = new FileReader();
-    rd.onload = () => {
-      try {
-        setPending(parseListing(rd.result as ArrayBuffer, file.name));
-      } catch (err) {
-        setParseError(err instanceof Error ? err.message : "Could not read the file.");
-      }
-    };
-    rd.onerror = () => setParseError("Could not read the file.");
-    rd.readAsArrayBuffer(file);
-  }
-
-  const heldKeys = useMemo(() => {
-    if (!pending) return new Set<string>();
-    return new Set((rows ?? []).filter((r) => r.direction === pending.direction).map(keyOf));
-  }, [rows, pending]);
-  const pendingKeys = useMemo(() => (pending ? new Set(pending.rows.map(keyOf)) : new Set<string>()), [pending]);
-  const replacing = pending ? [...pendingKeys].filter((k) => heldKeys.has(k)).length : 0;
-  const blocked = replacing > 0 && !p.delete;
-
-  async function saveUpload() {
-    if (!pending || !company || blocked) return;
-    setSaving(true);
-    const { error: err } = await supabase.rpc("upload_cusdec_listing", {
-      p_company: company.id,
-      p_direction: pending.direction,
-      p_rows: pending.rows,
-    });
-    setSaving(false);
-    if (err) {
-      flash(
-        "Could not save: " + err.message + (/function|schema cache/i.test(err.message) ? ". Run supabase/migrations/0039_cusdec_listing.sql first." : ""),
-        true,
-      );
-      return;
-    }
-    flash(`Saved ${pendingKeys.size} ${pending.direction} CusDecs.`);
-    setDir(pending.direction);
-    setPending(null);
-    if (fileRef.current) fileRef.current.value = "";
-    await load();
-  }
-
-  function cancelUpload() {
-    setPending(null);
-    setParseError(null);
-    if (fileRef.current) fileRef.current.value = "";
-  }
-
   const label = dir === "export" ? "Export" : "Import";
   const stamp = () => new Date().toISOString().slice(0, 10);
   const download = () =>
@@ -309,7 +244,6 @@ export default function CusdecsView() {
       listingWorkbook(dir, [...shown].sort((a, b) => a.cusdec_date.localeCompare(b.cusdec_date)), company?.name ?? ""),
       `${label} CUSDECs ${company?.name ?? ""} ${fy} ${stamp()}.xlsx`.replace(/\s+/g, " "),
     );
-  const template = () => downloadWorkbook(listingWorkbook(dir, []), `${label} CUSDECs template.xlsx`);
 
   const cell = (r: CusdecRow, c: Col): ReactNode => {
     const rowBusy = busy === r.id;
@@ -376,62 +310,15 @@ export default function CusdecsView() {
   return (
     <>
       {p.upload && (
-        <div className="panel">
-          <h2 className="text-[15px] font-semibold m-0">Upload a CusDec listing</h2>
-          <div className="note">
-            The Customs Import/Export Report (“Import CUSDECs” or “Export CUSDECs”), or a workbook downloaded from this tab:
-            the heading row with Office, Series, CusDec, Date and either Exporter / FOB / Quantity (export) or Importer / CIF
-            Value / Duty / VAT (import), found by their headings. A CusDec Availability column (Available, Missing / Not
-            Available) sets availability; without it, availability is kept as held. Every CusDec in the file is added or has
-            its fields replaced (by office, series, number and date); CusDecs not in the file are kept. Replacing CusDecs
-            already held needs delete permission.
-          </div>
-          <div className="bar">
-            <label className="field">
-              Workbook
-              <input
-                ref={fileRef}
-                className="control file:mr-2 file:border-0 file:bg-transparent file:text-ink file:font-medium"
-                type="file"
-                accept=".xlsx,.xls,.csv"
-                onChange={onFile}
-              />
-            </label>
-            <button className="btn" type="button" onClick={template}>
-              Download {dir} template
-            </button>
-          </div>
-          {parseError && <div className="msg msg-err">{parseError}</div>}
-          {pending && (
-            <>
-              <div className="msg">
-                {pending.text}{" "}
-                {replacing > 0
-                  ? `${replacing} are already held and will have their fields replaced; ${pendingKeys.size - replacing} are new.`
-                  : "All of them are new."}
-                {pendingKeys.size < pending.rows.length &&
-                  ` ${pending.rows.length - pendingKeys.size} repeated rows are taken once (the last one).`}
-              </div>
-              {pending.direction !== dir && (
-                <div className="msg">
-                  This is an {pending.direction} listing: it will be saved under {pending.direction === "export" ? "Export" : "Import"},
-                  and the tab will switch to it.
-                </div>
-              )}
-              {blocked && (
-                <div className="msg msg-err">Replacing CusDecs already held needs delete permission on this tab; ask a company admin.</div>
-              )}
-              <div className="bar">
-                <button className="btn btn-primary" type="button" onClick={() => void saveUpload()} disabled={saving || blocked}>
-                  {saving ? "Saving…" : `Save ${pendingKeys.size} ${pending.direction} CusDecs`}
-                </button>
-                <button className="btn" type="button" onClick={cancelUpload} disabled={saving}>
-                  Cancel
-                </button>
-              </div>
-            </>
-          )}
-        </div>
+        <CusdecListingUpload
+          rows={rows ?? []}
+          dir={dir}
+          canReplace={p.delete}
+          onSaved={async (d) => {
+            setDir(d);
+            await load();
+          }}
+        />
       )}
 
       <div className="bar">

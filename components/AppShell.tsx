@@ -31,6 +31,8 @@ import {
   moduleOfPath,
   navTabs,
   permMap,
+  canOpenLink,
+  linkTabOfPath,
   tabOfPath,
   tabsOf,
   visibleModules,
@@ -301,7 +303,10 @@ export default function AppShell({
   const moduleTabs = currentModule ? navTabs(currentModule, perms) : [];
   const currentTab = tabOfPath(pathname);
   const moduleOff = !loading && !!company && currentModule != null && !enabledModules.includes(currentModule);
-  const blocked = !loading && !!company && !moduleOff && currentTab != null && !perms[currentTab].view;
+  const currentLink = linkTabOfPath(pathname);
+  const blocked =
+    !loading && !!company && !moduleOff &&
+    ((currentTab != null && !perms[currentTab].view) || (currentTab == null && currentLink != null && !canOpenLink(currentLink, perms)));
 
   // Once per company and session, an admin's browser deletes archived documents whose 30 days are up
   // and log entries older than 5 years. Failures are ignored; the next admin visit tries again.

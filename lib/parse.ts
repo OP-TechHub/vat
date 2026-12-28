@@ -147,12 +147,18 @@ export function parseLedger(
     desc: col(/^description/),
     amt: col(/^amount \(lcy\)/, /^amount/),
     src: col(/source currency/),
+    user: col(/^user ?id$/, /^user ?id/, /^user$/),
   };
   if (c.no < 0 || c.amt < 0)
     throw new UploadError("The file needs Invoice No. (or Document No.) and Amount (LCY) columns.");
+  if (c.user < 0)
+    throw new UploadError(
+      `The file needs a User ID column (the user who posted each invoice); it is mandatory. Add it to sheet “${name}” or download the template.`,
+    );
   const body = A.slice(hi + 1);
   const rows: LedgerUploadRow[] = [];
   const by: Record<string, LedgerUploadRow> = {};
+  const noUser: string[] = [];
   let skipped = 0;
   for (const r of body) {
     const no = str(r[c.no]);
@@ -162,6 +168,8 @@ export function parseLedger(
       skipped++;
       continue;
     }
+    const user = str(r[c.user]);
+    if (!user) noUser.push(no);
     if (by[no]) {
       by[no].amount_lcy = num(by[no].amount_lcy + num(r[c.amt]));
       continue;
@@ -169,6 +177,7 @@ export function parseLedger(
     by[no] = {
       invoice_no: no,
       posting_date: d,
+      user_id: user,
       vendor_name: c.vendor < 0 ? "" : str(r[c.vendor]),
       external_doc_no: c.ext < 0 ? "" : str(r[c.ext]),
       description: c.desc < 0 ? "" : str(r[c.desc]),
@@ -178,6 +187,13 @@ export function parseLedger(
     rows.push(by[no]);
   }
   if (!rows.length) throw noRows(month, name, skipped);
+  if (noUser.length) {
+    const list = [...new Set(noUser)];
+    throw new UploadError(
+      `User ID is mandatory but is blank on ${noUser.length} row${noUser.length === 1 ? "" : "s"} for ${mLabel(month)} ` +
+        `(${list.slice(0, 5).join(", ")}${list.length > 5 ? ` and ${list.length - 5} more` : ""}). Fill it in and upload again.`,
+    );
+  }
   const total = cents(sum(rows, (r) => r.amount_lcy));
   return {
     kind: "ledger",
@@ -489,8 +505,12 @@ export function parseCustoms(
   };
 }
 
-/** Blank template for a customs entries upload. */
-export function customsTemplateWorkbook(direction: ReconDirection): XLSX.WorkBook {
+/** A data row written under a template's headings; blanks are written as empty cells. */
+export type XlRow = (string | number | null | undefined)[];
+const xlRow = (r: XlRow) => r.map((c) => (c == null ? "" : c));
+
+/** Blank template for a customs entries upload, or the template filled with `rows` (one array per row). */
+export function customsTemplateWorkbook(direction: ReconDirection, rows: XlRow[] = []): XLSX.WorkBook {
   const head = [
     "File Name",
     "Cusdec No",
@@ -506,13 +526,13 @@ export function customsTemplateWorkbook(direction: ReconDirection): XLSX.WorkBoo
     "Invoice Value (FC)",
     "Customs Value (LKR)",
     ...(direction === "import"
-      ? ["CID Amount", "CID Code", "PAL Amount", "PAL Code", "SSCL Amount", "SSCL Code", "VAT Base", "VAT Amount", "VAT Code"]
+      ? ["CID Amount", "CID Code", "PAL Amount", "PAL Code", "SSCL Amount", "SSCL Code", "VAT Base", "VAT Amount", "VAT Code", "VAT Type"]
       : []),
     direction === "import" ? "Supplier" : "Consignee",
     ...(direction === "import" ? ["To Complete", "Remarks"] : []),
   ];
   const wb = XLSX.utils.book_new();
-  const ws = XLSX.utils.aoa_to_sheet([head]);
+  const ws = XLSX.utils.aoa_to_sheet([head, ...rows.map(xlRow)]);
   ws["!cols"] = head.map((h) => ({ wch: Math.max(14, h.length + 4) }));
   XLSX.utils.book_append_sheet(wb, ws, direction === "import" ? "Import Customs Entries" : "Export Customs Entries");
   return wb;
@@ -670,7 +690,7 @@ const TEMPLATE: Record<UploadKind, { sheet: string; file: string; head: string[]
   ledger: {
     sheet: "Invoice Listing",
     file: "Ledger invoice list",
-    head: ["Invoice No.", "Posting Date", "Vendor Name", "External Document No.", "Description", "Amount (LCY)", "Source Currency Amount"],
+    head: ["Invoice No.", "Posting Date", "User ID", "Vendor Name", "External Document No.", "Description", "Amount (LCY)", "Source Currency Amount"],
   },
   schedule: {
     sheet: "IRD Input Schedule",
@@ -723,11 +743,11 @@ const TEMPLATE: Record<UploadKind, { sheet: string; file: string; head: string[]
   },
 };
 
-/** Build the blank upload template workbook for download. */
-export function templateWorkbook(kind: UploadKind): XLSX.WorkBook {
+/** Build the blank upload template workbook for download, or the template filled with `rows` (one array per row). */
+export function templateWorkbook(kind: UploadKind, rows: XlRow[] = []): XLSX.WorkBook {
   const t = TEMPLATE[kind];
   const wb = XLSX.utils.book_new();
-  const ws = XLSX.utils.aoa_to_sheet([t.head]);
+  const ws = XLSX.utils.aoa_to_sheet([t.head, ...rows.map(xlRow)]);
   ws["!cols"] = t.head.map((h) => ({ wch: Math.max(14, h.length + 4) }));
   XLSX.utils.book_append_sheet(wb, ws, t.sheet);
   return wb;

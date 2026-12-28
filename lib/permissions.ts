@@ -168,18 +168,33 @@ export const TABS: TabDef[] = [
 
 /**
  * Pages shown as a tab of their own that hold no data of their own: each is opened with the view permission of
- * another tab, so it has no row in the Members grid, no permission rows and no change log tab.
+ * another tab, so it has no row in the Members grid, no permission rows and no change log tab. With several tabs
+ * in `viewAs` the page opens when any one of them may be viewed, and shows only what belongs to those tabs.
  */
 export interface LinkTab {
   key: string;
   module: ModuleKey;
   href: string;
   label: string;
-  viewAs: TabKey;
+  viewAs: TabKey | readonly TabKey[];
 }
 export const LINK_TABS: LinkTab[] = [
   { key: "ird_report", module: "vat", href: "/vat/ird-report", label: "IRD status report", viewAs: "ird_status" },
+  {
+    key: "data_uploads",
+    module: "vat",
+    href: "/vat/data",
+    label: "Data & uploads",
+    viewAs: ["invoices", "schedule", "returns", "submissions", "cusdecs", "exports", "imports", "reg_exports", "reg_imports"],
+  },
 ];
+
+const linkViewKeys = (l: LinkTab): readonly TabKey[] => (typeof l.viewAs === "string" ? [l.viewAs] : l.viewAs);
+/** A link tab opens when the user may view any of its tabs. */
+export const canOpenLink = (l: LinkTab, perms: PermMap): boolean => linkViewKeys(l).some((k) => perms[k].view);
+/** The link tab a path belongs to, if any. */
+export const linkTabOfPath = (pathname: string): LinkTab | null =>
+  LINK_TABS.find((x) => pathname === x.href || pathname.startsWith(x.href + "/")) ?? null;
 
 export const ACTION_LABEL: Record<Action, string> = { upload: "Upload", edit: "Edit", delete: "Delete" };
 
@@ -217,7 +232,7 @@ export function navTabs(m: ModuleKey, perms: PermMap): NavTab[] {
     const g = groupDef(t.group);
     out.push({ key: g.key, href: t.href, label: g.label, base: g.base });
   }
-  for (const l of LINK_TABS) if (l.module === m && perms[l.viewAs].view) out.push({ key: l.key, href: l.href, label: l.label, base: l.href });
+  for (const l of LINK_TABS) if (l.module === m && canOpenLink(l, perms)) out.push({ key: l.key, href: l.href, label: l.label, base: l.href });
   return out;
 }
 
@@ -246,11 +261,15 @@ export function permMap(isAdmin: boolean, rows: TabPermRow[]): PermMap {
   return out;
 }
 
-/** The tab a path belongs to, if any (home, Members and unknown paths have none). */
+/**
+ * The tab a path belongs to, if any (home, Members and unknown paths have none). A link tab's path gives its tab
+ * when it has one; one with several tabs gives none (see `canOpenLink`).
+ */
 export function tabOfPath(pathname: string): TabKey | null {
   const t = TABS.find((x) => pathname === x.href || pathname.startsWith(x.href + "/"));
   if (t) return t.key;
-  return LINK_TABS.find((x) => pathname === x.href || pathname.startsWith(x.href + "/"))?.viewAs ?? null;
+  const l = linkTabOfPath(pathname);
+  return l && typeof l.viewAs === "string" ? l.viewAs : null;
 }
 
 /** The module a path belongs to, if any. */

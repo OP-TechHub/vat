@@ -11,6 +11,8 @@ export interface Invoice {
   company_id: string;
   invoice_no: string;
   posting_date: string; // YYYY-MM-DD
+  /** Business Central user who posted the invoice (migration 0042); null on rows uploaded before it. */
+  user_id?: string | null;
   vendor_name: string | null;
   external_doc_no: string | null;
   description: string | null;
@@ -396,6 +398,7 @@ export interface ExportUploadRow {
 export interface LedgerUploadRow {
   invoice_no: string;
   posting_date: string;
+  user_id: string;
   vendor_name: string;
   external_doc_no: string;
   description: string;

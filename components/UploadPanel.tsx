@@ -28,7 +28,7 @@ const COPY: Record<UploadKind, { title: string; note: string; rpc: string }> = {
   ledger: {
     title: "Upload a month’s ledger invoice list",
     note:
-      "Excel or CSV with columns Invoice No. (or Document No.), Posting Date, Vendor Name, External Document No., Description, Amount (LCY). Only rows posted in the chosen month are taken. Original-invoice marks and claimed-month overrides already entered are kept.",
+      "Excel or CSV with columns Invoice No. (or Document No.), Posting Date, User ID (mandatory: every row needs it), Vendor Name, External Document No., Description, Amount (LCY). Only rows posted in the chosen month are taken. Original-invoice marks and claimed-month overrides already entered are kept.",
     rpc: "upload_ledger_month",
   },
   schedule: {

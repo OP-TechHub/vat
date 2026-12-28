@@ -100,10 +100,43 @@ describe("parseLedger", () => {
   it("accepts CSV with the Document No. and plain Amount headings", () => {
     const p = parseLedger(read("tests/fixtures/ledger-docno.csv"), "2026-05");
     expect(p.rows).toEqual([
-      { invoice_no: "PINV-1", posting_date: "2026-05-01", vendor_name: "", external_doc_no: "", description: "", amount_lcy: 1000, source_amount: 0 },
-      { invoice_no: "PINV-2", posting_date: "2026-05-31", vendor_name: "", external_doc_no: "", description: "", amount_lcy: 2000.56, source_amount: 0 },
+      { invoice_no: "PINV-1", posting_date: "2026-05-01", user_id: "OP\\ADMIN", vendor_name: "", external_doc_no: "", description: "", amount_lcy: 1000, source_amount: 0 },
+      { invoice_no: "PINV-2", posting_date: "2026-05-31", user_id: "OP\\ADMIN", vendor_name: "", external_doc_no: "", description: "", amount_lcy: 2000.56, source_amount: 0 },
     ]);
     expect(p.skipped).toBe(1);
+  });
+
+  it("reads the User ID of each invoice", () => {
+    const p = parseLedger(buf, "2026-04");
+    expect(Object.fromEntries(p.rows.map((r) => [r.invoice_no, r.user_id]))).toEqual({
+      "PPINV-0005748": "OP\\HASITH",
+      "PPINV-0005326": "OP\\PUBUDU",
+      "PPINV-0005024": "OP\\HASITH",
+      "PPINV-0005999": "OP\\NIMAL",
+    });
+  });
+
+  const sheet = (rows: (string | number)[][]) => {
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(rows), "Invoice Listing");
+    return XLSX.write(wb, { type: "array", bookType: "xlsx" });
+  };
+
+  it("rejects a file without a User ID column: it is mandatory", () => {
+    const buf = sheet([["Invoice No.", "Posting Date", "Amount (LCY)"], ["PI-1", "2026-04-02", 10]]);
+    expect(() => parseLedger(buf, "2026-04")).toThrow(/User ID column .* mandatory/);
+  });
+
+  it("rejects a month with a blank User ID, naming the invoices; other months' blanks do not matter", () => {
+    const buf = sheet([
+      ["Invoice No.", "Posting Date", "User ID", "Amount (LCY)"],
+      ["PI-1", "2026-04-02", "OP\\A", 10],
+      ["PI-2", "2026-04-03", "", 20],
+      ["PI-3", "2026-04-04", " ", 30],
+      ["PI-4", "2026-05-01", "", 40],
+    ]);
+    expect(() => parseLedger(buf, "2026-04")).toThrow(/User ID is mandatory but is blank on 2 rows for Apr 2026 \(PI-2, PI-3\)/);
+    expect(() => parseLedger(buf, "2026-05")).toThrow(/blank on 1 row for May 2026 \(PI-4\)/);
   });
 });
 

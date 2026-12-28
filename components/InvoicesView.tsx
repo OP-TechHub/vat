@@ -17,6 +17,7 @@ const PAGE_SIZE = 250;
 const COLUMNS: ColumnSpec[] = [
   { key: "invoice_no", label: "Invoice no." },
   { key: "posting_date", label: "Posting date" },
+  { key: "user_id", label: "User ID" },
   { key: "vendor_name", label: "Vendor" },
   { key: "external_doc_no", label: "External doc. no." },
   { key: "description", label: "Description" },
@@ -67,13 +68,14 @@ export default function InvoicesView() {
     const s = q.trim().toLowerCase();
     if (s)
       r = r.filter((x) =>
-        `${x.invoice_no} ${x.vendor_name ?? ""} ${x.external_doc_no ?? ""} ${x.description ?? ""}`
+        `${x.invoice_no} ${x.user_id ?? ""} ${x.vendor_name ?? ""} ${x.external_doc_no ?? ""} ${x.description ?? ""}`
           .toLowerCase()
           .includes(s),
       );
     return cf.apply(r, (x) => ({
       invoice_no: x.invoice_no,
       posting_date: x.posting_date,
+      user_id: x.user_id ?? "",
       vendor_name: x.vendor_name,
       external_doc_no: x.external_doc_no,
       description: x.description,
@@ -265,7 +267,7 @@ export default function InvoicesView() {
           <input
             className="control"
             type="search"
-            placeholder="Invoice, vendor, document no."
+            placeholder="Invoice, user, vendor, document no."
             value={q}
             onChange={(e) => {
               setQ(e.target.value);
@@ -285,6 +287,7 @@ export default function InvoicesView() {
             <tr>
               <th>Invoice no.</th>
               <th>Posting date</th>
+              <th>User ID</th>
               <th>Vendor</th>
               <th>External doc. no.</th>
               <th>Description</th>
@@ -299,13 +302,13 @@ export default function InvoicesView() {
           <tbody>
             {loading && !data.invoices.length ? (
               <tr>
-                <td colSpan={10} className="note">
+                <td colSpan={11} className="note">
                   Loading records…
                 </td>
               </tr>
             ) : !rows.length ? (
               <tr>
-                <td colSpan={10} className="note">
+                <td colSpan={11} className="note">
                   {data.invoices.length
                     ? "No invoices match these filters."
                     : p.upload
@@ -321,6 +324,7 @@ export default function InvoicesView() {
                   <tr key={r.id} className={busy ? "opacity-60" : undefined}>
                     <td>{r.invoice_no}</td>
                     <td>{r.posting_date}</td>
+                    <td>{r.user_id}</td>
                     <td className="wrapc">{r.vendor_name}</td>
                     <td>{r.external_doc_no}</td>
                     <td className="wrapc">{r.description}</td>

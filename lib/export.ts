@@ -35,6 +35,7 @@ export function exportWorkbook(
     .map((r) => ({
       "Invoice No.": r.invoice_no,
       "Posting Date": r.posting_date,
+      "User ID": r.user_id ?? "",
       "Vendor Name": r.vendor_name ?? "",
       "External Document No.": r.external_doc_no ?? "",
       Description: r.description ?? "",
