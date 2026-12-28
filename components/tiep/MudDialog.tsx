@@ -24,7 +24,7 @@ import {
   type TiepGroup,
   type TiepInvoice,
 } from "@/lib/tiep/invoices";
-import { ensureInvoiceMud, saveInvoiceExt, updateMud, uploadTiepDoc } from "@/lib/tiep/actions";
+import { ensureInvoiceMud, openTiepDoc, saveInvoiceExt, updateMud, uploadTiepDoc } from "@/lib/tiep/actions";
 import { mudFormHtml } from "@/lib/tiep/mudForm";
 
 const fx = (v: number, d: number) => (isFinite(v) ? v.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d }) : "–");
@@ -84,8 +84,8 @@ const ordinal = (n: number) => n + (n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th
 const stamp = (iso: string) =>
   new Date(iso).toLocaleString("en-GB", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
 
-/** `start="writeoff"` opens straight on Record customs cancellation (a saved MUD only). */
-export default function MudDialog({ subject: s, onClose, start = "edit" }: { subject: MudSubject; onClose: () => void; start?: "edit" | "writeoff" }) {
+/** `start="confirm"` opens straight on Confirm cancellation (a saved MUD only). */
+export default function MudDialog({ subject: s, onClose, start = "edit" }: { subject: MudSubject; onClose: () => void; start?: "edit" | "confirm" }) {
   const { supabase, company, user, flash } = useApp();
   const { lines, lineOf, cancels, standards, skus, proposals, mudConfig, perm, reload } = useTiep();
   const canEdit = (s.type === "Local" ? perm.local : perm.exports).edit;
@@ -129,7 +129,7 @@ export default function MudDialog({ subject: s, onClose, start = "edit" }: { sub
   const [busy, setBusy] = useState(false);
   const [confirmLate, setConfirmLate] = useState(false);
   const [confirmShort, setConfirmShort] = useState(false);
-  const [view, setView] = useState<"edit" | "form" | "writeoff">(start === "writeoff" && s.mud?.status === "saved" ? "writeoff" : "edit");
+  const [view, setView] = useState<"edit" | "form" | "writeoff" | "confirm">(start === "confirm" && s.mud?.status === "saved" ? "confirm" : "edit");
   const [msg, setMsg] = useState<string | null>(null);
   const mudIdRef = useRef<string | null>(s.mud?.id ?? null);
   const editable = canEdit && !locked;
@@ -518,6 +518,8 @@ export default function MudDialog({ subject: s, onClose, start = "edit" }: { sub
     });
 
   if (view === "form") return <MudFormView html={formHtml()} title={`MUD form · ${s.label}`} unconfirmed={unconfirmed} lateList={lateList} missing={claims.filter((c) => !c.alloc.some((a) => a.key && a.qty > 0)).map((c) => c.label)} onBack={() => setView("edit")} onClose={onClose} />;
+  if (view === "confirm" && s.mud)
+    return <ConfirmCancelDialog subject={s} claims={claims} head={head} rowsFor={rowsFor} onAdjust={() => setView("writeoff")} onBack={() => setView("edit")} onClose={onClose} />;
   if (view === "writeoff" && s.mud) return <WriteoffDialog subject={s} claims={claims} head={head} rowsFor={rowsFor} onBack={() => setView("edit")} onClose={onClose} />;
 
   let tq = 0;
@@ -537,8 +539,13 @@ export default function MudDialog({ subject: s, onClose, start = "edit" }: { sub
               <button className="btn btn-danger" type="button" disabled={busy} onClick={() => void withdraw()}>
                 Withdraw MUD
               </button>
-              <button className="btn btn-primary" type="button" onClick={() => setView("writeoff")}>
-                Record customs cancellation
+              <button
+                className="btn btn-primary"
+                type="button"
+                title="Needs the Submitted MUD and the TIEP write-off note attached"
+                onClick={() => setView("confirm")}
+              >
+                Confirm cancellation
               </button>
             </>
           )}
@@ -1002,7 +1009,7 @@ function WriteoffDialog({
       onClose();
       await reload();
     } catch (e) {
-      setMsg("Could not record the cancellation: " + (e instanceof Error ? e.message : String(e)));
+      setMsg("Could not confirm the cancellation: " + (e instanceof Error ? e.message : String(e)));
     } finally {
       setBusy(false);
     }
@@ -1010,7 +1017,7 @@ function WriteoffDialog({
 
   return (
     <Modal
-      title={`Record customs cancellation · ${s.label}${s.exportE ? " · " + s.exportE : ""}`}
+      title={`Adjust and confirm cancellation · ${s.label}${s.exportE ? " · " + s.exportE : ""}`}
       onClose={onClose}
       wide
       footer={
@@ -1019,7 +1026,7 @@ function WriteoffDialog({
             Back
           </button>
           <button className="btn btn-primary" type="button" disabled={busy} onClick={() => void save()}>
-            {busy ? "Recording…" : "Record cancellation"}
+            {busy ? "Confirming…" : "Confirm cancellation"}
           </button>
         </>
       }
@@ -1100,3 +1107,155 @@ function WriteoffDialog({
   );
 }
 
+
+/**
+ * Confirm cancellation: once the MUD is saved and the Submitted MUD and TIEP write-off note are attached, every
+ * allocation of the MUD is posted to the Cancellation Ledger as Completed, as saved, and the MUD becomes Cancelled.
+ * It cannot be revised after that (tiep_record_writeoff, migration 0044). Adjust figures opens the write-off view
+ * for a write-off that differs from the MUD.
+ */
+function ConfirmCancelDialog({
+  subject: s,
+  claims,
+  head,
+  rowsFor,
+  onAdjust,
+  onBack,
+  onClose,
+}: {
+  subject: MudSubject;
+  claims: EditClaim[];
+  head: (extra?: Record<string, string>) => Record<string, string>;
+  rowsFor: (cs: EditClaim[]) => unknown[];
+  onAdjust: () => void;
+  onBack: () => void;
+  onClose: () => void;
+}) {
+  const { supabase, company, user, flash } = useApp();
+  const { lineOf, reload } = useTiep();
+  const signed = s.mud?.docs.mudSigned;
+  const note = s.mud?.docs.writeoff;
+  const today = new Date();
+  const [date, setDate] = useState(
+    s.mud?.writeoff?.date ?? `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`,
+  );
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const rows = claims.flatMap((c) =>
+    c.alloc.filter((a) => a.key && a.qty > 0).map((a) => ({ label: c.label, a, line: lineOf.get(a.key), liab: liabOf(a, lineOf) })),
+  );
+  const qty = rows.reduce((t, r) => t + r.a.qty, 0);
+  const liab = rows.reduce((t, r) => t + r.liab, 0);
+  const ready = !!signed && !!note && !!date && rows.length > 0;
+  const open1 = (path: string) => openTiepDoc(supabase, path).catch((e: Error) => setMsg(e.message));
+
+  async function confirm() {
+    if (!company || !s.mud || !ready) return;
+    if (!window.confirm(`Confirm the cancellation of ${s.label}? All ${rows.length} allocation${rows.length === 1 ? "" : "s"} become Completed and the MUD is locked: it cannot be revised afterwards.`)) return;
+    setBusy(true);
+    setMsg(null);
+    try {
+      const wcl: EditClaim[] = claims.map((c) => ({
+        ...c,
+        alloc: c.alloc.filter((a) => a.key && a.qty > 0).map((a) => ({ ...a, liab: a.liab ?? liabOf(a, lineOf), liabSet: true })),
+      }));
+      const writeoff = {
+        date,
+        total: Math.round(liab * 100) / 100,
+        lines: wcl.flatMap((c) => c.alloc.map((a) => ({ label: c.label, ...a }))),
+        recordedAt: new Date().toISOString(),
+        by: user.id,
+        doc: note ?? null,
+      };
+      const { data, error } = await supabase.rpc("tiep_record_writeoff", {
+        p_company: company.id,
+        p_mud: s.mud.id,
+        p_writeoff: writeoff,
+        p_head: head({ cancel_date: date, remarks: `Cancellation confirmed ${date}` }),
+        p_allocs: rowsFor(wcl),
+      });
+      if (error) throw new Error(error.message);
+      flash(`${s.label}: cancellation confirmed, ${data} ledger line${data === 1 ? "" : "s"} Completed.`);
+      onClose();
+      await reload();
+    } catch (e) {
+      setMsg("Could not confirm the cancellation: " + (e instanceof Error ? e.message : String(e)));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const Doc = ({ label, doc }: { label: string; doc?: { path: string; name: string } }) => (
+    <div className="flex items-center gap-2">
+      {doc ? <span className="chip chip-done">✓ {label}</span> : <span className="chip chip-open">✗ {label} not attached</span>}
+      {doc && (
+        <button type="button" className="text-[12px] underline" onClick={() => void open1(doc.path)}>
+          {doc.name}
+        </button>
+      )}
+    </div>
+  );
+
+  return (
+    <Modal
+      title={`Confirm cancellation · ${s.label}${s.exportE ? " · " + s.exportE : ""}`}
+      onClose={onClose}
+      wide
+      footer={
+        <>
+          <button className="btn" type="button" onClick={onBack}>
+            Back
+          </button>
+          <button className="btn" type="button" onClick={onAdjust} disabled={busy} title="When customs wrote off a different import line or amount">
+            Adjust figures…
+          </button>
+          <button className="btn btn-primary" type="button" disabled={busy || !ready} onClick={() => void confirm()}>
+            {busy ? "Confirming…" : "Confirm cancellation"}
+          </button>
+        </>
+      }
+    >
+      <p className="note m-0">
+        Confirming posts every allocation of this MUD to the Cancellation Ledger as <b>Completed</b> and marks the MUD <b>Cancelled</b>. After that the MUD
+        cannot be revised: not withdrawn, re-saved or its documents replaced.
+      </p>
+      <div className="flex flex-col gap-1">
+        <Doc label="Submitted MUD" doc={signed} />
+        <Doc label="TIEP write-off note" doc={note} />
+      </div>
+      {(!signed || !note) && <div className="msg msg-err">Attach the Submitted MUD and the TIEP write-off note in the register first.</div>}
+      <label className="field">
+        Cancellation date
+        <input className="control w-[170px]" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+      </label>
+      <div className="scroll max-h-[320px]">
+        <table className="tbl">
+          <thead>
+            <tr>
+              <th>Item</th>
+              <th>Import line</th>
+              <th className="num">Qty</th>
+              <th className="num">Liability (LKR)</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r, i) => (
+              <tr key={i}>
+                <td>{r.label}</td>
+                <td>{r.line ? `${r.line.cusdec} · ${r.line.date ? fdate(r.line.date) : "no date"} · ${r.line.desc.slice(0, 32)}` : r.a.key}</td>
+                <td className="num">{fx(r.a.qty, 2)}</td>
+                <td className="num">{fx(r.liab, 2)}</td>
+              </tr>
+            ))}
+            <tr className="total">
+              <td colSpan={2}>Total ({rows.length} allocation{rows.length === 1 ? "" : "s"})</td>
+              <td className="num">{fx(qty, 2)}</td>
+              <td className="num">{fx(liab, 2)}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      {msg && <div className="msg msg-err">{msg}</div>}
+    </Modal>
+  );
+}

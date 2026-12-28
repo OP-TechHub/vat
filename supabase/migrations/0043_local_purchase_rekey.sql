@@ -17,6 +17,8 @@ declare
   v_new_key text;
   v_old_js text;
   v_new_js text;
+  v_old_pre text;
+  v_new_pre text;
 begin
   select * into r from local_purchases where id = p_id;
   if not found then raise exception 'Local purchase line not found.'; end if;
@@ -33,6 +35,9 @@ begin
   v_new_key := r.entry_no || '|' || v_new || '|' || r.item_no;
   v_old_js := to_jsonb(v_old_key)::text;   -- the key as a quoted JSON string
   v_new_js := to_jsonb(v_new_key)::text;
+  -- Split fish feed parts are keyed "<key>~M" / "<key>~H": the quoted key without its closing quote, then "~".
+  v_old_pre := left(v_old_js, -1) || '~';
+  v_new_pre := left(v_new_js, -1) || '~';
 
   update local_purchases set invoice_no = v_new, updated_at = now(), updated_by = auth.uid() where id = r.id;
 
@@ -45,17 +50,26 @@ begin
   update tiep_cancellations c set invoice_no = v_new, updated_at = now(), updated_by = auth.uid()
    where c.company_id = r.company_id and c.cusdec_no = r.entry_no and c.invoice_no = r.invoice_no and c.item_no = r.item_no;
 
+  -- Only the key strings change: allowed on cancelled MUDs too (see the lock in 0044).
+  perform set_config('vat_claims.rekey', 'on', true);
   update tiep_muds m set
-      prop_alloc = case when m.prop_alloc is null then null else replace(m.prop_alloc::text, v_old_js, v_new_js)::jsonb end,
-      mud = case when m.mud is null then null else replace(m.mud::text, v_old_js, v_new_js)::jsonb end,
-      writeoff = case when m.writeoff is null then null else replace(m.writeoff::text, v_old_js, v_new_js)::jsonb end
+      prop_alloc = case when m.prop_alloc is null then null else replace(replace(m.prop_alloc::text, v_old_js, v_new_js), v_old_pre, v_new_pre)::jsonb end,
+      mud = case when m.mud is null then null else replace(replace(m.mud::text, v_old_js, v_new_js), v_old_pre, v_new_pre)::jsonb end,
+      writeoff = case when m.writeoff is null then null else replace(replace(m.writeoff::text, v_old_js, v_new_js), v_old_pre, v_new_pre)::jsonb end
    where m.company_id = r.company_id
-     and (coalesce(m.prop_alloc::text, '') || coalesce(m.mud::text, '') || coalesce(m.writeoff::text, '')) like '%' || v_old_js || '%';
+     and (strpos(coalesce(m.prop_alloc::text, '') || coalesce(m.mud::text, '') || coalesce(m.writeoff::text, ''), v_old_js) > 0
+          or strpos(coalesce(m.prop_alloc::text, '') || coalesce(m.mud::text, '') || coalesce(m.writeoff::text, ''), v_old_pre) > 0);
 
   update tiep_cusdocs d set
-      reg_keys = array_replace(d.reg_keys, v_old_key, v_new_key),
-      lines = replace(d.lines::text, v_old_js, v_new_js)::jsonb
-   where d.company_id = r.company_id and (v_old_key = any (d.reg_keys) or d.lines::text like '%' || v_old_js || '%');
+      reg_keys = array(select case when k = v_old_key then v_new_key
+                                   when left(k, length(v_old_key) + 1) = v_old_key || '~' then v_new_key || substr(k, length(v_old_key) + 1)
+                                   else k end
+                         from unnest(d.reg_keys) with ordinality as u(k, o) order by o),
+      lines = replace(replace(d.lines::text, v_old_js, v_new_js), v_old_pre, v_new_pre)::jsonb
+   where d.company_id = r.company_id
+     and (exists (select 1 from unnest(d.reg_keys) k where k = v_old_key or left(k, length(v_old_key) + 1) = v_old_key || '~')
+          or strpos(d.lines::text, v_old_js) > 0 or strpos(d.lines::text, v_old_pre) > 0);
+  perform set_config('vat_claims.rekey', 'off', true);
 end $$;
 
 revoke all on function rekey_local_purchase(uuid, text) from public;

@@ -14,14 +14,13 @@ import { ensureInvoiceMud, openTiepDoc, saveInvoiceExt, updateMud, uploadTiepDoc
 const fx = (v: number, d: number) => (v ? v.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d }) : "–");
 
 type InvDocKey = "invoice" | "packing" | "cusdec";
-type MudDocKey = "mudSigned" | "writeoff" | "cancelImport";
+type MudDocKey = "mudSigned" | "writeoff";
 const DOCS: { k: InvDocKey | MudDocKey; label: string; on: "inv" | "mud" }[] = [
   { k: "invoice", label: "Commercial invoice", on: "inv" },
   { k: "packing", label: "Packing list", on: "inv" },
   { k: "cusdec", label: "Customs entry", on: "inv" },
   { k: "mudSigned", label: "Submitted MUD", on: "mud" },
   { k: "writeoff", label: "TIEP write-off", on: "mud" },
-  { k: "cancelImport", label: "Import cancellation", on: "mud" },
 ];
 const isMudDoc = (k: string): k is MudDocKey => DOCS.some((d) => d.k === k && d.on === "mud");
 
@@ -49,9 +48,9 @@ export default function TiepInvoicesView({ type }: { type: "Export" | "Local" })
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [mud, setMud] = useState<MudSubject | null>(null);
-  const [mudStart, setMudStart] = useState<"edit" | "writeoff">("edit");
-  /** Opens the MUD pop-up; "writeoff" goes straight to Record customs cancellation. */
-  const openMud = (subject: MudSubject, start: "edit" | "writeoff" = "edit") => {
+  const [mudStart, setMudStart] = useState<"edit" | "confirm">("edit");
+  /** Opens the MUD pop-up; "confirm" goes straight to Confirm cancellation. */
+  const openMud = (subject: MudSubject, start: "edit" | "confirm" = "edit") => {
     setMudStart(start);
     setMud(subject);
   };
@@ -107,6 +106,7 @@ export default function TiepInvoicesView({ type }: { type: "Export" | "Local" })
         // MUD documents live on the MUD row. An invoice with no MUD yet gets a draft one to hold them,
         // so the signed MUD, write-off note or import cancellation can be filed before the MUD is saved here.
         const m = tg.g?.mud ?? tg.v?.group ?? tg.v?.mud;
+        if (m?.status === "cancelled") throw new Error("The cancellation of this MUD is confirmed; its documents cannot be changed.");
         const id = m?.id ?? (tg.v ? await ensureInvoiceMud(supabase, company.id, user.id, tg.v.inv.id, type) : null);
         if (!id) throw new Error("No MUD to attach this to.");
         const doc = await uploadTiepDoc(supabase, company.id, "muds", id, tg.kind, file);
@@ -125,25 +125,53 @@ export default function TiepInvoicesView({ type }: { type: "Export" | "Local" })
   const open1 = (path: string) => openTiepDoc(supabase, path).catch((e: Error) => flash(e.message, true));
 
   function DocSlot({ doc, kind, v, g }: { doc?: DocRef; kind: string; v?: TiepInvoice; g?: TiepGroup }) {
+    // A MUD whose cancellation is confirmed is locked: its documents can be viewed, not changed.
+    const locked = isMudDoc(kind) && (g?.mud ?? v?.group ?? v?.mud)?.status === "cancelled";
+    const canAttach = p.edit && !locked;
     return (
       <span className="inline-flex items-center gap-1 whitespace-nowrap">
         {doc ? (
           <button type="button" className="chip chip-done cursor-pointer" title={doc.name} onClick={() => void open1(doc.path)}>
             ✓ View
           </button>
-        ) : p.edit ? (
+        ) : canAttach ? (
           <button type="button" className="chip chip-pend cursor-pointer" onClick={() => attach(kind, v, g)}>
             + Attach
           </button>
         ) : (
           <span className="text-muted">–</span>
         )}
-        {doc && p.edit && (
+        {doc && canAttach && (
           <button type="button" className="text-muted text-[12px]" title="Replace" onClick={() => attach(kind, v, g)}>
             ↻
           </button>
         )}
       </span>
+    );
+  }
+
+  /**
+   * Cancellation column: Confirm cancellation once the MUD is saved and both the Submitted MUD and the TIEP
+   * write-off note are attached; ✓ Cancelled (locked) after.
+   */
+  function CancelCell({ m, open }: { m?: TiepGroup["mud"] | null; open: () => void }) {
+    if (m?.status === "cancelled")
+      return (
+        <span className="inline-flex flex-col items-center">
+          <span className="chip chip-done" title="Cancellation confirmed: the MUD can no longer be revised">
+            🔒 Cancelled
+          </span>
+          {m.writeoff?.date && <span className="text-[11px] text-muted">{fdate(m.writeoff.date)}</span>}
+        </span>
+      );
+    if (m?.status !== "saved") return <span className="text-muted" title="Save the MUD first">–</span>;
+    const missing = [!m.docs.mudSigned && "Submitted MUD", !m.docs.writeoff && "TIEP write-off"].filter(Boolean);
+    if (missing.length) return <span className="text-[11px] text-muted whitespace-normal">Attach {missing.join(" and ")}</span>;
+    if (!p.edit) return <span className="text-[11px] text-muted">Ready to confirm</span>;
+    return (
+      <button type="button" className="btn btn-primary py-0.5 px-2.5 text-[12px] whitespace-nowrap" onClick={open}>
+        Confirm cancellation
+      </button>
     );
   }
 
@@ -238,15 +266,12 @@ export default function TiepInvoicesView({ type }: { type: "Export" | "Local" })
       return (
         <>
           {btn("View MUD", false, () => openMud(subjectOfInvoice(v)))}
-          {p.edit && (
-            <span className="ml-1">{btn("Record cancellation", !!v.mud?.docs.mudSigned, () => openMud(subjectOfInvoice(v), "writeoff"))}</span>
-          )}
           <div className="text-[11px] text-muted">
             Next:{" "}
-            {v.mud?.docs.writeoff
-              ? "Record cancellation: enter the write-off note date and figures"
+            {v.mud?.docs.writeoff && v.mud?.docs.mudSigned
+              ? "Confirm cancellation (Cancellation column)"
               : v.mud?.docs.mudSigned
-                ? "when customs cancels, Record cancellation with the TIEP write-off note"
+                ? "attach the TIEP write-off note, then Confirm cancellation"
                 : "print the MUD form, submit it, attach the signed copy under Submitted MUD"}
           </div>
         </>
@@ -343,7 +368,7 @@ export default function TiepInvoicesView({ type }: { type: "Export" | "Local" })
           type === "Export" ? "Attach the customs entry and enter the export E no." : "Tick the invoices to cancel together and Group into one MUD",
           "Prepare MUD: review the FIFO entries, change if needed, Save MUD",
           "Print the MUD form (View MUD › View MUD form), submit it to customs; attach the signed copy under Submitted MUD",
-          "When customs cancels: Record cancellation (on a saved MUD's row): write-off note date, figures and the note",
+          "Attach the TIEP write-off note, then Confirm cancellation: the MUD's allocations are posted Completed and the MUD is locked",
         ].map((x, i) => (
           <div key={i} className="flex-1 min-w-[180px] flex gap-2 items-start border border-line rounded-lg px-2.5 py-2">
             <b className="flex-none w-5 h-5 rounded-full bg-accent text-accent-ink text-[12px] grid place-items-center">{i + 1}</b>
@@ -368,6 +393,7 @@ export default function TiepInvoicesView({ type }: { type: "Export" | "Local" })
                   {d.label}
                 </th>
               ))}
+              <th className="text-center min-w-[110px]">Cancellation</th>
               {type === "Export" && <th>Export CusDec</th>}
               <th>Standard</th>
               <th className="num">Qty sold (kg)</th>
@@ -402,11 +428,6 @@ export default function TiepInvoicesView({ type }: { type: "Export" | "Local" })
                       <button className={"btn py-0.5 px-2.5 text-[12px]" + (g.status === "calculated" ? " btn-primary" : "")} type="button" onClick={() => openMud(subjectOfGroup(g))}>
                         {g.status === "calculated" ? "Prepare MUD" : "View MUD"}
                       </button>
-                      {g.status === "mud" && p.edit && (
-                        <button className="btn py-0.5 px-2 text-[12px] ml-1" type="button" onClick={() => openMud(subjectOfGroup(g), "writeoff")}>
-                          Record cancellation
-                        </button>
-                      )}
                       {g.status === "calculated" && p.edit && (
                         <button className="btn py-0.5 px-2 text-[12px] ml-1" type="button" onClick={() => void ungroup(g)}>
                           Ungroup
@@ -421,7 +442,7 @@ export default function TiepInvoicesView({ type }: { type: "Export" | "Local" })
                       <DocSlot doc={g.mud.docs.writeoff} kind="writeoff" g={g} />
                     </td>
                     <td className="text-center">
-                      <DocSlot doc={g.mud.docs.cancelImport} kind="cancelImport" g={g} />
+                      <CancelCell m={g.mud} open={() => openMud(subjectOfGroup(g), "confirm")} />
                     </td>
                     {type === "Export" && <td></td>}
                     <td>{g.calc.std ? stdShort(g.calc.std) : ""}</td>
@@ -517,6 +538,13 @@ export default function TiepInvoicesView({ type }: { type: "Export" | "Local" })
                           )}
                         </td>
                       ))}
+                      <td className="text-center">
+                        {v.group ? (
+                          <span className="text-muted text-[11px]">group</span>
+                        ) : (
+                          <CancelCell m={v.mud} open={() => openMud(subjectOfInvoice(v), "confirm")} />
+                        )}
+                      </td>
                       {type === "Export" && (
                         <td>
                           {v.exportE ||
