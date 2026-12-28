@@ -9,19 +9,21 @@ import PackingListUpload from "./PackingListUpload";
 import { Modal, Tiles, count, mil } from "./ui";
 import { allocLiab, downloadCsv, fdate, normP, stdShort, toCsv } from "@/lib/tiep/model";
 import { MUD_DEFAULTS, stdOf, type DocRef, type InvStatus, type MudConfig, type TiepGroup, type TiepInvoice } from "@/lib/tiep/invoices";
-import { openTiepDoc, saveInvoiceExt, updateMud, uploadTiepDoc } from "@/lib/tiep/actions";
+import { ensureInvoiceMud, openTiepDoc, saveInvoiceExt, updateMud, uploadTiepDoc } from "@/lib/tiep/actions";
 
 const fx = (v: number, d: number) => (v ? v.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d }) : "–");
 
 type InvDocKey = "invoice" | "packing" | "cusdec";
-type MudDocKey = "mudSigned" | "writeoff";
+type MudDocKey = "mudSigned" | "writeoff" | "cancelImport";
 const DOCS: { k: InvDocKey | MudDocKey; label: string; on: "inv" | "mud" }[] = [
   { k: "invoice", label: "Commercial invoice", on: "inv" },
   { k: "packing", label: "Packing list", on: "inv" },
   { k: "cusdec", label: "Customs entry", on: "inv" },
   { k: "mudSigned", label: "Submitted MUD", on: "mud" },
   { k: "writeoff", label: "TIEP write-off", on: "mud" },
+  { k: "cancelImport", label: "Import cancellation", on: "mud" },
 ];
+const isMudDoc = (k: string): k is MudDocKey => DOCS.some((d) => d.k === k && d.on === "mud");
 
 function StatusChip({ status, group }: { status: InvStatus; group?: boolean }) {
   const cls = status === "cancelled" ? "chip-done" : status === "mud" ? "chip-plan" : status === "void" ? "" : "chip-open";
@@ -95,11 +97,14 @@ export default function TiepInvoicesView({ type }: { type: "Export" | "Local" })
     const tg = target.current;
     if (!file || !tg || !company) return;
     try {
-      if (tg.kind === "mudSigned" || tg.kind === "writeoff") {
+      if (isMudDoc(tg.kind)) {
+        // MUD documents live on the MUD row. An invoice with no MUD yet gets a draft one to hold them,
+        // so the signed MUD, write-off note or import cancellation can be filed before the MUD is saved here.
         const m = tg.g?.mud ?? tg.v?.group ?? tg.v?.mud;
-        if (!m) throw new Error("Save the MUD first.");
-        const doc = await uploadTiepDoc(supabase, company.id, "muds", m.id, tg.kind, file);
-        await updateMud(supabase, user.id, m.id, { docs: { ...m.docs, [tg.kind]: doc } });
+        const id = m?.id ?? (tg.v ? await ensureInvoiceMud(supabase, company.id, user.id, tg.v.inv.id, type) : null);
+        if (!id) throw new Error("No MUD to attach this to.");
+        const doc = await uploadTiepDoc(supabase, company.id, "muds", id, tg.kind, file);
+        await updateMud(supabase, user.id, id, { docs: { ...(m?.docs ?? {}), [tg.kind]: doc } });
       } else if (tg.v) {
         const doc = await uploadTiepDoc(supabase, company.id, "invoices", tg.v.inv.id, tg.kind, file);
         await saveInvoiceExt(supabase, company.id, user.id, tg.v.inv.id, { docs: { ...(tg.v.ext?.docs ?? {}), [tg.kind]: doc } });
@@ -258,7 +263,7 @@ export default function TiepInvoicesView({ type }: { type: "Export" | "Local" })
     );
   }
 
-  const COLS = 18;
+  const COLS = 19;
   return (
     <>
       {type === "Export" && p.upload && <PackingListUpload />}
@@ -396,6 +401,9 @@ export default function TiepInvoicesView({ type }: { type: "Export" | "Local" })
                     <td className="text-center">
                       <DocSlot doc={g.mud.docs.writeoff} kind="writeoff" g={g} />
                     </td>
+                    <td className="text-center">
+                      <DocSlot doc={g.mud.docs.cancelImport} kind="cancelImport" g={g} />
+                    </td>
                     {type === "Export" && <td></td>}
                     <td>{g.calc.std ? stdShort(g.calc.std) : ""}</td>
                     <td className="num">{fx(g.calc.tot.qty, 2)}</td>
@@ -412,7 +420,7 @@ export default function TiepInvoicesView({ type }: { type: "Export" | "Local" })
                         <td></td>
                         <td className="font-mono">{v.inv.invoice_no}</td>
                         <td>{fdate(v.inv.invoice_date)}</td>
-                        <td colSpan={9}>{v.inv.customer}</td>
+                        <td colSpan={10}>{v.inv.customer}</td>
                         {type === "Export" && <td>{v.exportE}</td>}
                         <td></td>
                         <td className="num">{fx(v.calc.tot.qty, 2)}</td>
@@ -483,8 +491,8 @@ export default function TiepInvoicesView({ type }: { type: "Export" | "Local" })
                             <DocSlot doc={v.ext?.docs[d.k as InvDocKey]} kind={d.k} v={v} />
                           ) : v.group ? (
                             <span className="text-muted text-[11px]">group</span>
-                          ) : v.mud && v.mud.status !== "draft" ? (
-                            <DocSlot doc={v.mud.docs[d.k as MudDocKey]} kind={d.k} v={v} />
+                          ) : v.status !== "void" || v.mud?.docs[d.k as MudDocKey] ? (
+                            <DocSlot doc={v.mud?.docs[d.k as MudDocKey]} kind={d.k} v={v} />
                           ) : (
                             <span className="text-muted">–</span>
                           )}

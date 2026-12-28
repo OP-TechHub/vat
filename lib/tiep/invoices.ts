@@ -119,7 +119,7 @@ export interface Mud {
   mud: MudDoc | null;
   mudx: { ref?: string; office?: string; product?: string; hs?: string } | null;
   writeoff: { date: string; total: number; lines: (AllocRow & { label: string })[]; recordedAt: string; by: string } | null;
-  docs: Partial<Record<"mudSigned" | "writeoff", DocRef>>;
+  docs: Partial<Record<"mudSigned" | "writeoff" | "cancelImport", DocRef>>;
 }
 
 /** Header of the MUD form (Settings: tiep_settings.mud_config). */
