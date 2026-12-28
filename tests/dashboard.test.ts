@@ -3,9 +3,9 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import * as XLSX from "xlsx";
 import { xlDate } from "@/lib/parse";
-import { cleanSettings, monthlyStatus, notClaimed, notClaimedByUser, periodOf, total, yearOptions, type DashInvoice, type DashSettings } from "@/lib/dashboard";
+import { cleanSettings, drillHref, inDrill, missing, monthlyStatus, notClaimed, notClaimedByUser, notClaimedByVendor, parseDrill, periodOf, total, yearOptions, type DashInvoice, type DashSettings } from "@/lib/dashboard";
 
-const s = (o: Partial<DashSettings>): DashSettings => ({ viewBy: "fy", year: 2026, month: 10, fyStart: 4, oneBar: false, ...o });
+const s = (o: Partial<DashSettings>): DashSettings => ({ viewBy: "fy", year: 2026, month: 10, fyStart: 4, oneBar: false, vendorTop: 15, ...o });
 
 describe("dashboard periods", () => {
   it("month, calendar year and financial year", () => {
@@ -23,13 +23,14 @@ describe("dashboard periods", () => {
 
   it("settings read back from storage fall back to the defaults", () => {
     const today = new Date(2026, 0, 15);
-    expect(cleanSettings(null, today)).toEqual({ viewBy: "fy", year: 2025, month: 1, fyStart: 4, oneBar: false });
-    expect(cleanSettings({ viewBy: "month", year: 2024, month: 13, fyStart: "x", oneBar: true }, today)).toEqual({
+    expect(cleanSettings(null, today)).toEqual({ viewBy: "fy", year: 2025, month: 1, fyStart: 4, oneBar: false, vendorTop: 15 });
+    expect(cleanSettings({ viewBy: "month", year: 2024, month: 13, fyStart: "x", oneBar: true, vendorTop: 7 }, today)).toEqual({
       viewBy: "month",
       year: 2024,
       month: 1,
       fyStart: 4,
       oneBar: true,
+      vendorTop: 15,
     });
     expect(yearOptions("2024-05-01", "2026-12-01", 2026, today)).toEqual([2026, 2025, 2024]);
   });
@@ -43,7 +44,7 @@ describe("dashboard periods", () => {
     ];
     const p = periodOf(s({ viewBy: "month" }));
     const m = monthlyStatus(rows, p);
-    expect(m.total).toEqual({ claimed: 100, available: 0, notAvailable: 5, notMarked: 10, count: 3 });
+    expect(m.total).toEqual({ claimed: 100, available: 0, notAvailable: 5, notMarked: 10, count: 3, n: { claimed: 1, available: 0, notAvailable: 1, notMarked: 1 } });
     expect(total(m.total)).toBe(115);
     const u = notClaimedByUser(rows, p);
     // Invoices without a user come last even when larger.
@@ -94,5 +95,54 @@ describe("the VAT Invoice Tracker workbook, worked out from its Data sheet", () 
     // Dashboard sheet, Jun 2026 by user.
     const jun = notClaimedByUser(rows, periodOf(s({ viewBy: "month", month: 6 })));
     expect(notClaimed(jun.total)).toBeCloseTo(266115.55, 2);
+  });
+});
+
+describe("vendors and drill-down lists", () => {
+  const inv = (d: string, a: number, orig: "Yes" | "No" | null, vendor: string | null, status = "Not Claimed", user: string | null = "U"): DashInvoice => ({
+    posting_date: d,
+    amount_lcy: a,
+    original_invoice: orig,
+    vendor_name: vendor,
+    user_id: user,
+    claim_status: status,
+  });
+  const rows = [
+    inv("2026-10-01", 100, "Yes", "Alpha"),
+    inv("2026-10-02", 40, "No", "Beta"),
+    inv("2026-10-03", 30, null, "Beta"),
+    inv("2026-10-04", 500, "Yes", "Gamma"),
+    inv("2026-10-05", 20, "No", "Gamma"),
+    inv("2026-10-06", 999, "No", "Gamma", "Claimed"),
+    inv("2026-10-07", 5, "No", "  "),
+    inv("2026-11-01", 9999, "No", "Delta"),
+  ];
+  const p = periodOf(s({ viewBy: "month", month: 10 }));
+
+  it("lists vendors by missing amount, with counts per part, and keeps the top n", () => {
+    const v = notClaimedByVendor(rows, p);
+    expect(v.rows.map((r) => [r.vendor, missing(r.split), r.split.n.notAvailable + r.split.n.notMarked, r.split.count])).toEqual([
+      ["Beta", 70, 2, 2],
+      ["Gamma", 20, 1, 2],
+      ["(No vendor)", 5, 1, 1],
+      ["Alpha", 0, 0, 1],
+    ]);
+    expect(v).toMatchObject({ hidden: 0, vendors: 4, withMissing: 3 });
+    expect(notClaimed(v.total)).toBe(695);
+    const top2 = notClaimedByVendor(rows, p, 2);
+    expect(top2.rows.map((r) => r.vendor)).toEqual(["Beta", "Gamma"]);
+    expect(top2.hidden).toBe(2);
+    expect(notClaimed(top2.total)).toBe(695); // the total is still every vendor's
+  });
+
+  it("a drill link round-trips and picks the same invoices the chart counted", () => {
+    const d = { from: p.from, to: p.to, part: "missing" as const, vendor: "Gamma", title: "Gamma, missing" };
+    const back = parseDrill(new URL("http://x" + drillHref(d)).searchParams);
+    expect(back).toEqual(d);
+    expect(rows.filter((r) => inDrill(back!, r)).map((r) => r.amount_lcy)).toEqual([20]);
+    expect(rows.filter((r) => inDrill({ from: p.from, to: p.to, vendor: "(No vendor)" }, r)).map((r) => r.amount_lcy)).toEqual([5]);
+    expect(rows.filter((r) => inDrill({ from: p.from, to: p.to, part: "claimed" }, r))).toHaveLength(1);
+    expect(parseDrill(new URLSearchParams("from=x&to=2026-10-31"))).toBeNull();
+    expect(parseDrill(new URLSearchParams("from=2026-10-01&to=2026-10-31&part=bogus"))).toEqual({ from: "2026-10-01", to: "2026-10-31" });
   });
 });

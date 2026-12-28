@@ -145,3 +145,10 @@ describe("Dashboard tab", () => {
     expect(navTabs("vat", permMap(false, [{ tab: "schedule", can_upload: false, can_edit: false, can_delete: false }])).map((t) => t.key)).not.toContain("dashboard");
   });
 });
+
+describe("Dashboard list page", () => {
+  it("belongs to the Dashboard tab", () => {
+    expect(tabOfPath("/vat/dashboard/list")).toBe("invoices");
+    expect(linkTabOfPath("/vat/dashboard/list")?.key).toBe("dashboard");
+  });
+});

@@ -220,6 +220,54 @@ body {
   .tile.b {
     @apply border-l-bad;
   }
+  /* VAT › Dashboard */
+  .dash-hero {
+    @apply flex flex-wrap justify-between items-start gap-4 rounded-lg border border-line px-5 py-4;
+    background: linear-gradient(135deg, var(--accent-soft) 0%, var(--surface) 70%);
+  }
+  .dash-chip {
+    @apply inline-flex items-center rounded-full border border-line bg-surface px-2.5 py-0.5 text-xs text-ink cursor-pointer hover:border-accent;
+  }
+  .dash-live {
+    @apply inline-block w-2 h-2 rounded-full bg-good;
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--good) 60%, transparent);
+    animation: dash-pulse 2s ease-out infinite;
+  }
+  .dash-kpi {
+    @apply bg-surface border border-line rounded-lg px-4 py-3 relative overflow-hidden;
+    box-shadow: 0 1px 2px rgba(5, 15, 20, 0.04);
+  }
+  .dash-kpi::before {
+    content: "";
+    @apply absolute left-0 top-0 h-full w-1;
+    background: var(--kpi);
+  }
+  .dash-card {
+    @apply bg-surface border border-line rounded-lg p-5 flex flex-col gap-3.5;
+    box-shadow: 0 1px 3px rgba(5, 15, 20, 0.05);
+  }
+  .dash-stat {
+    @apply flex flex-col rounded-md bg-bg px-3 py-1.5 leading-tight;
+  }
+  .dash-tip {
+    @apply absolute z-10 pointer-events-none bg-surface border border-line rounded-md px-3 py-2 text-xs whitespace-nowrap;
+    box-shadow: 0 6px 20px rgba(5, 15, 20, 0.14);
+  }
+  .dash-empty {
+    @apply rounded-md border border-dashed border-line py-10 text-center text-[13px] text-muted;
+  }
+  .dash-preview {
+    @apply rounded-md bg-accent-soft px-3 py-2.5;
+  }
+  .dash-skel {
+    @apply inline-block rounded bg-line h-6 align-middle;
+    animation: dash-shimmer 1.2s ease-in-out infinite alternate;
+  }
+  .dash-grow {
+    transform-box: fill-box;
+    transform-origin: left center;
+    animation: dash-grow 600ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  }
   dialog.modal {
     @apply border border-line rounded-lg p-0 bg-surface text-ink w-[min(880px,calc(100%-32px))] max-h-[calc(100%-48px)];
   }
@@ -314,4 +362,65 @@ body {
   .diffx {
     @apply text-bad font-semibold;
   }
+}
+
+@keyframes dash-grow {
+  from {
+    transform: scaleX(0);
+  }
+}
+@keyframes dash-pulse {
+  70% {
+    box-shadow: 0 0 0 6px transparent;
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+@keyframes dash-shimmer {
+  to {
+    opacity: 0.45;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dash-grow,
+  .dash-live,
+  .dash-skel {
+    animation: none;
+  }
+}
+
+/* VAT › Dashboard: clickable figures */
+.dash-link {
+  display: block;
+  color: inherit;
+  text-decoration: none;
+  transition: border-color 150ms, box-shadow 150ms, transform 150ms;
+}
+.dash-link:hover {
+  border-color: var(--accent);
+  box-shadow: 0 4px 14px rgba(5, 15, 20, 0.1);
+  transform: translateY(-1px);
+}
+.dash-num {
+  color: inherit;
+  text-decoration: none;
+  border-bottom: 1px dashed var(--line);
+}
+.dash-num:hover {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+}
+.dash-hit {
+  cursor: pointer;
+  outline: none;
+}
+.dash-hit:focus-visible rect {
+  stroke: var(--accent);
+  stroke-width: 2.5;
+}
+.dash-hit:hover .dash-endlabel,
+.dash-hit:focus-visible .dash-endlabel {
+  fill: var(--accent);
+  text-decoration: underline;
 }
