@@ -76,7 +76,7 @@ export default function TiepInvoicesView({ type }: { type: "Export" | "Local" })
       (v) =>
         inRange(v.inv.invoice_date) &&
         (!st || (st === "nocus" ? !v.exportE : st === "grouped" ? !!v.group : stOf(v) === st)) &&
-        (!s || normP([v.inv.invoice_no, v.inv.customer, v.exportE, v.ext?.pl?.consignee, v.ext?.pl?.bl].join(" ")).includes(s)),
+        (!s || normP([v.inv.invoice_no, v.inv.invoice_no2, v.inv.customer, v.exportE, v.ext?.pl?.consignee, v.ext?.pl?.bl].join(" ")).includes(s)),
     );
     return inv.sort((a, b) => (b.inv.invoice_date ?? "").localeCompare(a.inv.invoice_date ?? "") || b.inv.invoice_no.localeCompare(a.inv.invoice_no));
   }, [mine, q, from, to, st]);
@@ -238,12 +238,12 @@ export default function TiepInvoicesView({ type }: { type: "Export" | "Local" })
 
   function csv() {
     const out: (string | number | null)[][] = [
-      ["Invoice", "Date", "Status", "Export CusDec", "Customer / consignee", "Standard", "Lines", "Qty sold (kg)", "Whole fish (kg)", "FOB (FC)", "FOB (LKR)", "Liability (LKR)", "Group"],
+      ["Invoice", "Invoice number 2", "Date", "Status", "Export CusDec", "Customer / consignee", "Standard", "Lines", "Qty sold (kg)", "Whole fish (kg)", "FOB (FC)", "FOB (LKR)", "Liability (LKR)", "Group"],
     ];
     for (const v of rows) {
       const m = v.group ?? v.mud;
       const liab = m?.status === "draft" || !m ? (propBy.get(v.group ? v.group.id : v.inv.id) ?? 0) : (m.mud?.claims ?? []).reduce((a, c) => a + c.alloc.reduce((s, x) => s + (x.liab ?? allocLiab(lineOf.get(x.key), x.qty)), 0), 0);
-      out.push([v.inv.invoice_no, v.inv.invoice_date, v.status, v.exportE, v.ext?.pl?.consignee ?? v.inv.customer, v.calc.std ? stdShort(v.calc.std) : "", v.calc.lines.length,
+      out.push([v.inv.invoice_no, v.inv.invoice_no2 ?? "", v.inv.invoice_date, v.status, v.exportE, v.ext?.pl?.consignee ?? v.inv.customer, v.calc.std ? stdShort(v.calc.std) : "", v.calc.lines.length,
         Math.round(v.calc.tot.qty * 100) / 100, Math.round(v.calc.tot.raw * 100) / 100, v.inv.fob_fc, v.inv.fob_lkr, Math.round(liab), v.group?.group_name ?? ""]);
     }
     downloadCsv(`TIEP_${type}_Register_${new Date().toISOString().slice(0, 10)}.csv`, toCsv(out));
@@ -458,7 +458,10 @@ export default function TiepInvoicesView({ type }: { type: "Export" | "Local" })
                       <tr key={v.inv.id} className="sub">
                         <td></td>
                         <td></td>
-                        <td className="font-mono">{v.inv.invoice_no}</td>
+                        <td className="font-mono">
+                          {v.inv.invoice_no}
+                          {v.inv.invoice_no2 && <div className="text-[11px] text-muted" title="Invoice number 2">{v.inv.invoice_no2}</div>}
+                        </td>
                         <td>{fdate(v.inv.invoice_date)}</td>
                         <td colSpan={10}>{v.inv.customer}</td>
                         {type === "Export" && <td>{v.exportE}</td>}
@@ -505,6 +508,11 @@ export default function TiepInvoicesView({ type }: { type: "Export" | "Local" })
                       </td>
                       <td>
                         <b className="font-mono">{v.inv.invoice_no}</b>
+                        {v.inv.invoice_no2 && (
+                          <div className="text-[11px] text-muted font-mono" title="Invoice number 2">
+                            {v.inv.invoice_no2}
+                          </div>
+                        )}
                         {v.group && <div className="text-[11px] text-muted">in {v.group.group_name}</div>}
                         {type === "Export" && v.calc.lines.length > 0 && (
                           <div>
