@@ -2,7 +2,9 @@
  * Sales invoices from Business Central (Registers › Export and Local Sales). The file is a sales line list
  * (Excel or CSV): one row per invoice line, grouped here into invoices. Columns are found by their headings,
  * as the TIEP app read them: Document / Invoice No, Posting Date, Item No, Description, Quantity, Unit of
- * Measure, Unit Price, Amount, Amount (LCY), Currency, Customer, plus optional Export CusDec, Boxes, Gross.
+ * Measure, Unit Price, Amount, Amount (LCY), Currency, Customer, plus optional Export CusDec, Boxes, Gross and
+ * Ref No. A file with two invoice number columns (Accsoft's "Invoice No" beside "Invoice No.") takes the
+ * invoice number from the one filled on more rows and keeps the other as the invoice's reference number.
  *
  * Charge lines (freight, insurance and other charges, G/L account lines) are flagged so they are left out of
  * the invoice's FOB amount, which is what Export reconciliation uses. Weights in pounds are converted to kg.
@@ -40,6 +42,8 @@ export interface SalesUploadInvoice {
   currency: string;
   ex_rate: number | null;
   order_no: string;
+  /** Reference number: Accsoft's own invoice number (1688/EXP/OP) beside the invoice number. */
+  ref_no?: string;
   export_cusdec: string;
   source: string;
   lines: SalesUploadLine[];
@@ -65,6 +69,7 @@ export interface SalesInvoice {
   currency: string | null;
   ex_rate: number | null;
   order_no: string | null;
+  ref_no: string | null;
   export_cusdec: string | null;
   amount_fc: number;
   amount_lkr: number;
@@ -142,6 +147,7 @@ function columns(H: string[]) {
     rate: col(/^exchange rate/, /^ex\.? ?rate/, /^rate$/),
     customer: col(/sell-to customer name/, /^customer name/, /bill-to name/, /^customer$/, /^consignee/, /^customer/),
     order: col(/^order no/, /^external document/),
+    ref: col(/^ref(erence)?\.? ?no/, /^accsoft (invoice|inv|doc)/, /^original invoice/),
     cusdec: col(/cusdec/, /export entry/, /^e no/, /^entry no/),
     boxes: col(/^boxes/, /^cartons/, /^no\.? of (boxes|cartons)/),
     gross: col(/^gross/),
@@ -157,6 +163,21 @@ function columns(H: string[]) {
     return -1;
   })();
   return c;
+}
+
+const INVOICE_HEADING = [/^document no/, /^invoice no/, /^inv(oice)?\.? ?no/, /^document number/, /^invoice$/];
+
+/**
+ * Two invoice number headings ("Invoice No" and "Invoice No."): the column filled on more rows is the invoice
+ * number, the other becomes the reference number unless a Ref No column was found.
+ */
+function pickInvoiceColumn(c: ReturnType<typeof columns>, H: string[], rows: Cell[][]) {
+  const cand = H.map((h, i) => (INVOICE_HEADING.some((re) => re.test(h)) ? i : -1)).filter((i) => i >= 0);
+  if (cand.length < 2) return;
+  const filled = (i: number) => rows.filter((r) => str(r[i])).length;
+  const [inv, other] = cand.map((i) => ({ i, n: filled(i) })).sort((a, b) => b.n - a.n || a.i - b.i);
+  c.inv = inv.i;
+  if (c.ref < 0 && other.n > 0) c.ref = other.i;
 }
 
 /** The sheet and header row of the line list: the first row with an invoice number and quantity or amount. */
@@ -188,6 +209,7 @@ export function parseSalesFile(
   if (!wb.SheetNames.length) throw new UploadError("The file has no worksheets.");
   const { name, A, hi, H } = findSheet(wb);
   const c = columns(H);
+  pickInvoiceColumn(c, H, A.slice(hi + 1));
   const unit = opts.unit ?? "auto";
   // A weight heading in pounds ("Net Wt (lbs)") means the quantities are in pounds.
   const qtyInLb = c.qty >= 0 && /\b(lbs?|pounds?)\b/.test(H[c.qty]);
@@ -226,6 +248,7 @@ export function parseSalesFile(
         currency: "",
         ex_rate: null,
         order_no: "",
+        ref_no: "",
         export_cusdec: "",
         source: opts.source ?? "Business Central",
         lines: [],
@@ -239,6 +262,7 @@ export function parseSalesFile(
     if (!inv0.currency && c.currency >= 0) inv0.currency = str(r[c.currency]).toUpperCase();
     if (inv0.ex_rate == null && c.rate >= 0) inv0.ex_rate = numOrNull(r[c.rate], 6);
     if (!inv0.order_no && c.order >= 0) inv0.order_no = str(r[c.order]);
+    if (!inv0.ref_no && c.ref >= 0) inv0.ref_no = str(r[c.ref]);
     if (!inv0.export_cusdec && c.cusdec >= 0) inv0.export_cusdec = str(r[c.cusdec]);
 
     // Quantity, converted from pounds where the unit says so.
@@ -313,6 +337,7 @@ export function invoiceTotals(lines: Pick<SalesUploadLine, "amount_fc" | "amount
 export function salesTemplateWorkbook(type: SalesType): XLSX.WorkBook {
   const head = [
     "Document No.",
+    "Ref No.",
     "Posting Date",
     "Customer Name",
     "Type",
