@@ -25,6 +25,8 @@ export default function ExportConsumptionView({ id }: { id: string }) {
 
   const [tov, setTov] = useState<Record<string, string>>({});
   const [pov, setPov] = useState<Record<string, string>>({});
+  /** Yield used on this invoice instead of the standard's (TIEP item → yield), as kept on the invoice. */
+  const [yov, setYov] = useState<Record<string, number>>({});
   const [excl, setExcl] = useState<Set<string>>(new Set());
   const [stdId, setStdId] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
@@ -38,6 +40,7 @@ export default function ExportConsumptionView({ id }: { id: string }) {
     if (!v || (loadedFor === v.inv.id && dirty)) return;
     setTov({ ...(v.ext?.tov ?? {}) });
     setPov({ ...(v.ext?.pov ?? {}) });
+    setYov({ ...(v.ext?.yov ?? {}) });
     setExcl(new Set(v.ext?.cons_x ?? []));
     setStdId(v.ext?.std_id ?? null);
     setLoadedFor(v.inv.id);
@@ -51,9 +54,9 @@ export default function ExportConsumptionView({ id }: { id: string }) {
   const calc = useMemo(
     () =>
       v && ext
-        ? calcInvoice(invoiceRows(v.inv, v.lines, ext), v.inv.invoice_date, { standards, skus, productMap, yov: v.ext?.yov, tov, stdId })
+        ? calcInvoice(invoiceRows(v.inv, v.lines, ext), v.inv.invoice_date, { standards, skus, productMap, yov, tov, stdId })
         : null,
-    [v, ext, standards, skus, productMap, tov, stdId],
+    [v, ext, standards, skus, productMap, yov, tov, stdId],
   );
   const st = calc ? (calc.std ?? stdFor(standards, v?.inv.invoice_date ?? null)) : null;
   const M = useMemo(
@@ -84,6 +87,15 @@ export default function ExportConsumptionView({ id }: { id: string }) {
       const n = { ...t };
       if (!val || normP(val) === normP(mapped)) delete n[lk];
       else n[lk] = val;
+      return n;
+    });
+    touch();
+  }
+  /** Back to the standard's yield for a TIEP item on this invoice. */
+  function resetYield(prod: string) {
+    setYov((y) => {
+      const n = { ...y };
+      delete n[prod];
       return n;
     });
     touch();
@@ -125,6 +137,7 @@ export default function ExportConsumptionView({ id }: { id: string }) {
       await saveInvoiceExt(supabase, company.id, user.id, v!.inv.id, {
         tov: Object.keys(tov).length ? tov : null,
         pov: Object.keys(pov).length ? pov : null,
+        yov: Object.keys(yov).length ? yov : null,
         cons_x: excl.size ? [...excl] : null,
         std_id: stdId,
       });
@@ -143,6 +156,7 @@ export default function ExportConsumptionView({ id }: { id: string }) {
     setDirty(false);
     setTov({ ...(v!.ext?.tov ?? {}) });
     setPov({ ...(v!.ext?.pov ?? {}) });
+    setYov({ ...(v!.ext?.yov ?? {}) });
     setExcl(new Set(v!.ext?.cons_x ?? []));
     setStdId(v!.ext?.std_id ?? null);
   }
@@ -305,7 +319,19 @@ export default function ExportConsumptionView({ id }: { id: string }) {
                       )}
                     </td>
                     <td className="num">{yi >= 0 ? yi + 1 : ""}</td>
-                    <td className="num">{l.yield ? `${Math.round(l.yield * 100)}%` : ""}</td>
+                    <td className="num">
+                      {l.yield ? `${Math.round(l.yield * 100)}%` : ""}
+                      {l.yov && l.yieldStd != null && (
+                        <div className="text-[11px] text-warn whitespace-nowrap" title="Yield kept on this invoice (set on the MUD, or brought over from the old TIEP app) instead of the standard's">
+                          this invoice · standard {Math.round(l.yieldStd * 100)}%
+                          {editable && (
+                            <button type="button" className="underline ml-1" onClick={() => resetYield(l.tiep)}>
+                              use standard
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </td>
                     <td className="num">{l.raw ? fx(l.raw, 2) : ""}</td>
                     <td className="num">{l.status === "OK" ? fx(fcr, 2) : ""}</td>
                     <td className="num">{l.status === "OK" ? fx(l.raw * fcr, 2) : ""}</td>

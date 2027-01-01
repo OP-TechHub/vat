@@ -177,7 +177,7 @@ export default function SalesRegisterView({ type }: { type: SalesType }) {
     const s = q.trim().toLowerCase();
     return invoices.filter((i) => {
       if (s)
-        return [i.invoice_no, i.ref_no, i.customer, i.export_cusdec, cusdecOf.get(norm(i.invoice_no))?.cusdec_no]
+        return [i.invoice_no, i.invoice_no2, i.customer, i.export_cusdec, cusdecOf.get(norm(i.invoice_no))?.cusdec_no]
           .filter(Boolean)
           .some((x) => String(x).toLowerCase().includes(s));
       const k = monthOf(i);
@@ -297,7 +297,7 @@ export default function SalesRegisterView({ type }: { type: SalesType }) {
             type="search"
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder={isExport ? "Invoice, ref, customer or CusDec" : "Invoice, ref or customer"}
+            placeholder={isExport ? "Invoice (1 or 2), customer or CusDec" : "Invoice (1 or 2) or customer"}
           />
         </label>
         <span className="note pb-1.5">
@@ -320,7 +320,7 @@ export default function SalesRegisterView({ type }: { type: SalesType }) {
             <tr>
               <th></th>
               <th>Invoice no</th>
-              <th title="Reference number from the upload: Accsoft's own invoice number (column D of the Accsoft working)">Ref no</th>
+              <th title="Second invoice number from the upload: Accsoft's own invoice number (column D of the Accsoft working)">Invoice number 2</th>
               <th>Date</th>
               <th>Customer</th>
               <th className="num">Lines</th>
@@ -378,7 +378,7 @@ export default function SalesRegisterView({ type }: { type: SalesType }) {
                               </button>
                             </td>
                             <td className="font-mono">{i.invoice_no}</td>
-                            <td className="font-mono">{i.ref_no ?? ""}</td>
+                            <td className="font-mono">{i.invoice_no2 ?? ""}</td>
                             <td>{i.invoice_date ?? "—"}</td>
                             <td className="whitespace-normal min-w-[180px]">{i.customer ?? ""}</td>
                             <td className="num">{i.line_count}</td>
@@ -450,7 +450,7 @@ function PendingSummary({
   const totals = parsed.invoices.map((i) => invoiceTotals(i.lines));
   const charges = parsed.invoices.reduce((n, i) => n + i.lines.filter((l) => l.is_charge).length, 0);
   const blocked = existing > 0 && !canReplace;
-  const refs = parsed.invoices.filter((i) => i.ref_no).length;
+  const refs = parsed.invoices.filter((i) => i.invoice_no2).length;
   return (
     <div className="flex flex-col gap-2">
       <div className="msg" role="status">
@@ -460,7 +460,7 @@ function PendingSummary({
         <span className="font-mono">{fmt(sum(totals, (x) => x.fob_fc))}</span> FC /{" "}
         <span className="font-mono">{fmt(sum(totals, (x) => x.fob_lkr))}</span> LKR; {charges} charge line
         {charges === 1 ? "" : "s"} left out of FOB.
-        {refs > 0 && ` ${refs} invoice${refs === 1 ? " has" : "s have"} a ref no (shown in the Ref no column).`}
+        {refs > 0 && ` ${refs} invoice${refs === 1 ? " has" : "s have"} an invoice number 2.`}
         {parsed.skipped > 0 && ` ${parsed.skipped} row${parsed.skipped === 1 ? "" : "s"} skipped (totals, blanks${type === "Export" ? " or local rows" : " or export rows"}).`}
         {existing > 0 && ` ${existing} invoice${existing === 1 ? " is" : "s are"} already held and will be updated.`}
       </div>

@@ -1,14 +1,14 @@
--- 0046: reference number on sales invoices (Registers › Export / Local Sales Register).
+-- 0046: invoice number 2 on sales invoices (Registers › Export / Local Sales Register).
 -- Accsoft's working carries two invoice numbers: "Invoice No" (Accsoft's own, 1688/EXP/OP) and "Invoice No."
--- (the invoice number, IE77). The register keeps the invoice number and now also the reference number, shown
--- in the Ref no column. The upload fills it; re-upload the file to fill it for invoices already held.
+-- (the invoice number, IE77). The register keeps the invoice number and now also the other one as invoice
+-- number 2, in its own column. The upload fills it; re-upload the file to fill it for invoices already held.
 -- Run in the Supabase SQL Editor.
 
 set search_path = vat_claims, public;
 
-alter table sales_invoices add column if not exists ref_no text;
+alter table sales_invoices add column if not exists invoice_no2 text;
 
--- Upload sales invoices: as in 0024, plus ref_no (kept when the file leaves it blank).
+-- Upload sales invoices: as in 0024, plus invoice_no2 (kept when the file leaves it blank).
 create or replace function upload_sales_invoices(p_company uuid, p_type text, p_file_name text, p_rows jsonb) returns jsonb
 language plpgsql security definer set search_path = vat_claims, public as $$
 declare
@@ -37,17 +37,17 @@ begin
     v_existed := exists (select 1 from sales_invoices
                          where company_id = p_company and type = p_type and invoice_no = trim(r->>'invoice_no'));
     insert into sales_invoices as i (company_id, type, invoice_no, invoice_date, customer, currency, ex_rate, order_no,
-                                     ref_no, export_cusdec, source, file_name, created_by)
+                                     invoice_no2, export_cusdec, source, file_name, created_by)
     values (p_company, p_type, trim(r->>'invoice_no'), nullif(r->>'invoice_date', '')::date, nullif(trim(r->>'customer'), ''),
             nullif(upper(trim(r->>'currency')), ''), nullif(r->>'ex_rate', '')::numeric, nullif(trim(r->>'order_no'), ''),
-            nullif(trim(r->>'ref_no'), ''), nullif(trim(r->>'export_cusdec'), ''), nullif(trim(r->>'source'), ''), p_file_name, auth.uid())
+            nullif(trim(r->>'invoice_no2'), ''), nullif(trim(r->>'export_cusdec'), ''), nullif(trim(r->>'source'), ''), p_file_name, auth.uid())
     on conflict (company_id, type, invoice_no) do update set
       invoice_date = coalesce(excluded.invoice_date, i.invoice_date),
       customer = coalesce(excluded.customer, i.customer),
       currency = coalesce(excluded.currency, i.currency),
       ex_rate = coalesce(excluded.ex_rate, i.ex_rate),
       order_no = coalesce(excluded.order_no, i.order_no),
-      ref_no = coalesce(excluded.ref_no, i.ref_no),
+      invoice_no2 = coalesce(excluded.invoice_no2, i.invoice_no2),
       export_cusdec = coalesce(excluded.export_cusdec, i.export_cusdec),
       source = coalesce(excluded.source, i.source),
       file_name = excluded.file_name,
